@@ -117,6 +117,35 @@ void LgbViewer::initializeCache()
     std::transform( cachedZone->searchText.begin(), cachedZone->searchText.end(),
                     cachedZone->searchText.begin(), ::tolower );
 
+    std::string strippedPath;
+    auto pos = cachedZone->lvb.find_last_of( "/" );
+    if( pos != std::string::npos )
+    {
+      strippedPath = cachedZone->lvb.substr( 0, pos + 1 );
+    }
+
+    std::string lgbPath = "bg/" + strippedPath;
+    
+    try
+    {
+      loadLgbData( lgbPath + "bg.lgb", bgGroups, bgGroupsName );
+      loadLgbData( lgbPath + "planmap.lgb", planmapGroups, planmapName );
+      loadLgbData( lgbPath + "planevent.lgb", planeventGroups, planeventName );
+      loadLgbData( lgbPath + "planlive.lgb", planliveGroups, planliveName );
+      loadLgbData( lgbPath + "vfx.lgb", vfxGroups, vfxName );
+      loadLgbData( lgbPath + "planner.lgb", plannerGroups, plannerName );
+    } catch( ... )
+    {
+
+    }
+
+    auto groups = { &bgGroups, &planmapGroups, &planeventGroups, &planliveGroups, &vfxGroups, &plannerGroups };
+    for( const auto& group : groups )
+      if( group && group->size() > 0 )
+        for( const auto& groupEntry : *group )
+          for( const auto& entry : groupEntry.entries )
+            cachedZone->instanceObjects[ entry->header.InstanceID ] = entry;
+
     m_cachedZones[ id ] = std::move( cachedZone );
   }
 
@@ -282,6 +311,7 @@ void LgbViewer::onSelectionChanged()
         loadLgbData( lgbPath + "planmap.lgb", planmapGroups, planmapName );
         loadLgbData( lgbPath + "planevent.lgb", planeventGroups, planeventName );
         loadLgbData( lgbPath + "planlive.lgb", planliveGroups, planliveName );
+        loadLgbData( lgbPath + "vfx.lgb", vfxGroups, vfxName );
         loadLgbData( lgbPath + "planner.lgb", plannerGroups, plannerName );
       } catch( ... )
       {
@@ -308,7 +338,7 @@ void LgbViewer::showGroupsWindow()
 
   // Statistics summary
   int totalGroups = bgGroups.size() + planeventGroups.size() +
-                    planliveGroups.size() + planmapGroups.size() + plannerGroups.size();
+                    planliveGroups.size() + planmapGroups.size() + plannerGroups.size() + vfxGroups.size();
   ImGui::Text( "Total Groups: %d", totalGroups );
 
   ImGui::Separator();
@@ -550,6 +580,7 @@ void LgbViewer::showGroupsWindow()
   displayGroupCategory( "Plan Event Groups", planeventGroups, ImVec4( 0.8f, 0.2f, 0.2f, 1.0f ), planeventName ); // Red
   displayGroupCategory( "Plan Live Groups", planliveGroups, ImVec4( 0.2f, 0.2f, 0.8f, 1.0f ), planliveName ); // Blue
   displayGroupCategory( "Plan Map Groups", planmapGroups, ImVec4( 0.8f, 0.8f, 0.2f, 1.0f ), planmapName ); // Yellow
+  displayGroupCategory( "VFX Groups", vfxGroups, ImVec4( 0.2f, 0.8f, 0.2f, 1.0f ), vfxName ); // Green
   displayGroupCategory( "Planner Groups", plannerGroups, ImVec4( 0.8f, 0.2f, 0.8f, 1.0f ), plannerName ); // Magenta
 
   ImGui::EndChild();

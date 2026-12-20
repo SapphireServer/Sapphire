@@ -271,6 +271,8 @@ public:
   std::string planliveName;
   std::vector< LGB_GROUP > planmapGroups;
   std::string planmapName;
+  std::vector< LGB_GROUP > vfxGroups;
+  std::string vfxName;
   std::vector< LGB_GROUP > plannerGroups;
   std::string plannerName;
   glm::vec3 m_focusWorldPos = glm::vec3( 0.0f );

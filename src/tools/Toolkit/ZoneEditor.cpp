@@ -60,6 +60,65 @@
 extern Sapphire::Db::DbWorkerPool< Sapphire::Db::ZoneDbConnection > g_charaDb;
 
 
+
+// todo: i don't trust the overloads enough
+template< typename TVec >
+vec3 toVec3( const TVec& value )
+{
+  return { value.x, value.y, value.z };
+}
+
+vec3 applyRotation( vec3 value, const vec3& rotation )
+{
+  value = value * matrix4::rotateX( rotation.x );
+  value = value * matrix4::rotateY( rotation.y );
+  value = value * matrix4::rotateZ( rotation.z );
+  return value;
+}
+
+vec3 applyTransform( vec3 value, const vec3& scale, const vec3& rotation, const vec3& translation )
+{
+  value.x *= scale.x;
+  value.y *= scale.y;
+  value.z *= scale.z;
+
+  value = applyRotation( value, rotation );
+
+  value.x += translation.x;
+  value.y += translation.y;
+  value.z += translation.z;
+
+  return value;
+}
+
+vec3 scaleExtents( const vec3& extents, const vec3& scale )
+{
+  return { std::fabs( extents.x * scale.x ), std::fabs( extents.y * scale.y ), std::fabs( extents.z * scale.z ) };
+}
+
+float wrapAngle( float angle )
+{
+  return std::atan2( std::sin( angle ), std::cos( angle ) );
+}
+
+float toGameYaw( float yaw )
+{
+  return wrapAngle( -yaw );
+}
+
+float directionFromForward( const vec3& forward )
+{
+  return wrapAngle( std::atan2( forward.x, forward.z ) );
+}
+
+float composeCollisionRotation( const vec3& parentRotation, const vec3& localRotation )
+{
+  auto forward = applyRotation( vec3{ 0.0f, 0.0f, 1.0f }, localRotation );
+  forward = applyRotation( forward, parentRotation );
+  return directionFromForward( forward );
+}
+
+
 ZoneEditor::ZoneEditor()
 {
 }
@@ -90,6 +149,25 @@ void ZoneEditor::init()
   initializeNavmeshRendering();
   initializeServerPathShader();
 
+}
+
+bool loadLgbData( std::string lgbPath, std::vector< LGB_GROUP >& groups )
+{
+  auto& gameData = Engine::Service< xiv::dat::GameData >::ref();
+
+  std::vector< char > data_section;
+  if( !gameData.doesFileExist( lgbPath ) )
+    return true;
+  auto bg_file = gameData.getFile( lgbPath );
+  data_section = bg_file->access_data_sections().at( 0 );
+
+  LGB_FILE bgLgb( &data_section[ 0 ], "bg" );
+  
+  for( auto& group : bgLgb.groups )
+  {
+    groups.push_back( group );
+  }
+  return false;
 }
 
 void ZoneEditor::initializeCache()
@@ -123,6 +201,32 @@ void ZoneEditor::initializeCache()
     cachedZone->searchText = cachedZone->displayText;
     std::transform( cachedZone->searchText.begin(), cachedZone->searchText.end(),
                     cachedZone->searchText.begin(), ::tolower );
+
+    std::string strippedPath;
+    auto pos = cachedZone->lvb.find_last_of( "/" );
+    if( pos != std::string::npos )
+    {
+      strippedPath = cachedZone->lvb.substr( 0, pos + 1 );
+    }
+
+    std::string lgbPath = "bg/" + strippedPath;
+    std::vector< LGB_GROUP > groups;
+
+    try
+    {
+      loadLgbData( lgbPath + "bg.lgb", groups );
+      loadLgbData( lgbPath + "planmap.lgb", groups );
+      loadLgbData( lgbPath + "planevent.lgb", groups );
+      loadLgbData( lgbPath + "planlive.lgb", groups );
+      loadLgbData( lgbPath + "vfx.lgb", groups );
+      loadLgbData( lgbPath + "planner.lgb", groups );
+    } catch( ... )
+    {
+    }
+
+    for( const auto& group : groups )
+      for( const auto& entry : group.entries )
+        cachedZone->instanceObjects[ entry->header.InstanceID ] = entry;
 
     m_cachedZones[ id ] = std::move( cachedZone );
   }
@@ -3003,16 +3107,26 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
                      std::istreambuf_iterator< char >() );
 
   // Regex for addEObj(name, baseId, boundInstanceId, instanceId, state, {x,y,z}, scale, rotation, perm)
-  // We capture: name, baseId, instanceId, position group, rotation
-  // Note: the position is the 6th argument, preceded by state (arg5) and followed by scale (arg7)
+  // Capture groups (1-based):
+  //   1 name
+  //   2 baseId
+  //   3 boundInstanceId
+  //   4 instanceId
+  //   5 position ({x,y,z} contents)
+  //   6 scale
+  //   7 rotation
   // Float pattern: optional leading '-', digits/dot/exponent, optional 'f' suffix
   // The 'f?' is outside every capture group so captured strings are pure numbers.
   std::regex eobjRe(
-    R"~(addEObj\s*\(\s*"([^"]+)"\s*,\s*(\d+)\s*,\s*\d+\s*,\s*(\d+)\s*,\s*\d+\s*,\s*\{([^}]+)\}\s*,\s*[\d.eE+\-]+f?\s*,\s*([\d.eE+\-]+)f?\s*,)~" );
+          R"~(addEObj\s*\(\s*"([^"]+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*\d+\s*,\s*\{([^}]+)\}\s*,\s*([\d.eE+\-]+)f?\s*,\s*([\d.eE+\-]+)f?\s*,)~" );
 
   // Regex for addCollisionBox({x,y,z}, rot, w, h, d)
   std::regex boxRe(
     R"~(addCollisionBox\s*\(\s*\{([^}]+)\}\s*,\s*([\d.eE+\-]+)f?\s*,\s*([\d.eE+\-]+)f?\s*,\s*([\d.eE+\-]+)f?\s*,\s*([\d.eE+\-]+)f?)~" );
+
+  // Regex for addCollisionBox({x,y,z}, {rotX, rotY, rotZ}, w, h, d)
+  std::regex boxRe2(
+    R"~(addCollisionBox\s*\(\s*\{([^}]+)\}\s*,\s*\{([^}]+)\}\s*,\s*([\d.eE+\-]+)f?\s*,\s*([\d.eE+\-]+)f?\s*,\s*([\d.eE+\-]+)f?)~" );
 
   // Regex for addCollisionCylinder({x,y,z}, radius, height)
   std::regex cylRe(
@@ -3025,18 +3139,63 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
   auto srcBegin = std::sregex_iterator( src.begin(), src.end(), eobjRe );
   auto srcEnd   = std::sregex_iterator{};
 
+  auto transformPos = [ & ]( CachedEObjCollision& entry ) -> void
+  {
+    //if( entry.useBoundGroupTransform )
+    {
+      auto parentScale = vec3( entry.eobjScale, entry.eobjScale, entry.eobjScale );
+      auto parentRotation = vec3( 0, entry.eobjRot, 0 );
+      auto parentTranslation = toVec3( entry.eobjPos );
+
+      auto pBoundGroup = m_selectedZone->instanceObjects[ entry.boundInstanceId ];
+
+      if( pBoundGroup && entry.useBoundGroupTransform )
+      {
+        parentScale = pBoundGroup->header.Transformation.Scale;
+        parentRotation = pBoundGroup->header.Transformation.Rotation;
+        parentTranslation = pBoundGroup->header.Transformation.Translation;
+      }
+
+      auto pos = applyTransform(
+              toVec3( entry.collPos ),
+              parentScale,
+              parentRotation,
+              parentTranslation );
+
+      auto rot = composeCollisionRotation( parentRotation, toVec3( entry.collRotV3 ) );
+
+      const auto scale = entry.useBoundGroupTransform ? parentScale : vec3( entry.eobjScale, entry.eobjScale, entry.eobjScale );
+
+      if( entry.type == CachedEObjCollision::ShapeType::Box )
+      {
+        const auto box = scaleExtents( vec3( entry.width, entry.height, entry.depth ), scale );
+
+        entry.width  = box.x * 2.f;
+        entry.height = box.y * 2.f;
+        entry.depth  = box.z * 2.f;
+      }
+      entry.collPos = { pos.x, pos.y, pos.z };
+      entry.collRot = rot;
+    }
+  };
+
   for( auto it = srcBegin; it != srcEnd; ++it )
   {
     const auto& eobjMatch = *it;
-    std::string eobjName   = eobjMatch[ 1 ].str();
-    uint32_t    baseId     = static_cast< uint32_t >( std::stoul( eobjMatch[ 2 ] ) );
-    uint32_t    instanceId = static_cast< uint32_t >( std::stoul( eobjMatch[ 3 ] ) );
-    glm::vec3   eobjPos{};
-    float       eobjRot    = std::stof( eobjMatch[ 5 ].str() );
+    std::string eobjName = eobjMatch[ 1 ].str();
+    uint32_t baseId = static_cast< uint32_t >( std::stoul( eobjMatch[ 2 ] ) );
+    uint32_t boundInstanceId = static_cast< uint32_t >( std::stoul( eobjMatch[ 3 ] ) );
+    uint32_t instanceId = static_cast< uint32_t >( std::stoul( eobjMatch[ 4 ] ) );
+    glm::vec3 eobjPos{};
+    float eobjRot = 0.f;
+    float eobjScale = 1.f;
 
-    if( !parseVec3( eobjMatch[ 4 ].str(), eobjPos ) )
+    if( !parseVec3( eobjMatch[ 5 ].str(), eobjPos ) )
       continue;
 
+    eobjScale = std::stof( eobjMatch[ 6 ].str() );
+    eobjRot = std::stof( eobjMatch[ 7 ].str() );
+    
     // Search for collision calls following this addEObj (until the next one or end of string)
     auto searchStart = static_cast< std::string::size_type >( eobjMatch.position() + eobjMatch.length() );
     auto nextEObj    = ( std::next( it ) != srcEnd ) ?
@@ -3053,6 +3212,7 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
         continue;
       CachedEObjCollision c;
       c.eobjName   = eobjName;
+      c.eobjScale  = eobjScale;
       c.baseId     = baseId;
       c.instanceId = instanceId;
       c.eobjPos    = eobjPos;
@@ -3060,9 +3220,43 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
       c.type       = CachedEObjCollision::ShapeType::Box;
       c.collPos    = cpos;
       c.collRot    = std::stof( (*b)[ 2 ].str() );
+      c.collRotV3  = { 0.f, c.collRot, 0.f };
       c.width      = std::stof( (*b)[ 3 ].str() );
       c.height     = std::stof( (*b)[ 4 ].str() );
       c.depth      = std::stof( (*b)[ 5 ].str() );
+      c.useBoundGroupTransform = false;
+
+      transformPos( c );
+      m_cachedEObjCollisions.push_back( c );
+    }
+
+    boxIt = std::sregex_iterator( segment.begin(), segment.end(), boxRe2 );
+    for( auto b = boxIt; b != std::sregex_iterator{}; ++b )
+    {
+      glm::vec3 cpos{};
+      if( !parseVec3( ( *b )[ 1 ].str(), cpos ) )
+        continue;
+      glm::vec3 crot {};
+      if( !parseVec3( ( *b )[ 2 ].str(), crot ) )
+        continue;
+
+      CachedEObjCollision c;
+      c.eobjName        = eobjName;
+      c.eobjScale       = eobjScale;
+      c.baseId          = baseId;
+      c.instanceId      = instanceId;
+      c.boundInstanceId = boundInstanceId;
+      c.eobjPos         = eobjPos;
+      c.eobjRot         = eobjRot;
+      c.type            = CachedEObjCollision::ShapeType::Box;
+      c.collPos         = cpos;
+      c.collRotV3       = crot;
+      c.width           = std::stof( ( *b )[ 3 ].str() );
+      c.height          = std::stof( ( *b )[ 4 ].str() );
+      c.depth           = std::stof( ( *b )[ 5 ].str() );
+      c.useBoundGroupTransform = true;
+
+      transformPos( c );
       m_cachedEObjCollisions.push_back( c );
     }
 
@@ -3074,16 +3268,21 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
       if( !parseVec3( (*c)[ 1 ].str(), cpos ) )
         continue;
       CachedEObjCollision col;
-      col.eobjName   = eobjName;
-      col.baseId     = baseId;
-      col.instanceId = instanceId;
-      col.eobjPos    = eobjPos;
-      col.eobjRot    = eobjRot;
-      col.type       = CachedEObjCollision::ShapeType::Cylinder;
-      col.collPos    = cpos;
-      col.collRot    = 0.f;
-      col.radius     = std::stof( (*c)[ 2 ].str() );
-      col.cylinderH  = std::stof( (*c)[ 3 ].str() );
+      col.eobjName        = eobjName;
+      col.eobjScale       = eobjScale;
+      col.baseId          = baseId;
+      col.instanceId      = instanceId;
+      col.boundInstanceId = boundInstanceId;
+      col.eobjPos         = eobjPos;
+      col.eobjRot         = eobjRot;
+      col.type            = CachedEObjCollision::ShapeType::Cylinder;
+      col.collPos         = cpos;
+      col.collRot         = 0.f;
+      col.radius          = std::stof( (*c)[ 2 ].str() );
+      col.cylinderH       = std::stof( (*c)[ 3 ].str() );
+      col.useBoundGroupTransform = true;
+
+      transformPos( col );
       m_cachedEObjCollisions.push_back( col );
     }
 
@@ -3095,15 +3294,20 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
       if( !parseVec3( (*s)[ 1 ].str(), cpos ) )
         continue;
       CachedEObjCollision col;
-      col.eobjName   = eobjName;
-      col.baseId     = baseId;
-      col.instanceId = instanceId;
-      col.eobjPos    = eobjPos;
-      col.eobjRot    = eobjRot;
-      col.type       = CachedEObjCollision::ShapeType::Sphere;
-      col.collPos    = cpos;
-      col.collRot    = 0.f;
-      col.radius     = std::stof( (*s)[ 2 ].str() );
+      col.eobjName        = eobjName;
+      col.eobjScale       = eobjScale;
+      col.baseId          = baseId;
+      col.instanceId      = instanceId;
+      col.boundInstanceId = boundInstanceId;
+      col.eobjPos         = eobjPos;
+      col.eobjRot         = eobjRot;
+      col.type            = CachedEObjCollision::ShapeType::Sphere;
+      col.collPos         = cpos;
+      col.collRot         = 0.f;
+      col.radius          = std::stof( (*s)[ 2 ].str() );
+      col.useBoundGroupTransform = true;
+
+      transformPos( col );
       m_cachedEObjCollisions.push_back( col );
     }
 
@@ -3112,14 +3316,18 @@ void ZoneEditor::parseInstanceScript( const std::filesystem::path& path )
         m_cachedEObjCollisions.back().instanceId != instanceId )
     {
       CachedEObjCollision marker;
-      marker.eobjName   = eobjName;
-      marker.baseId     = baseId;
-      marker.instanceId = instanceId;
-      marker.eobjPos    = eobjPos;
-      marker.eobjRot    = eobjRot;
-      marker.type       = CachedEObjCollision::ShapeType::Box;
-      marker.collPos    = eobjPos;
+      marker.eobjName        = eobjName;
+      marker.eobjScale       = eobjScale;
+      marker.baseId          = baseId;
+      marker.instanceId      = instanceId;
+      marker.boundInstanceId = boundInstanceId;
+      marker.eobjPos         = eobjPos;
+      marker.eobjRot         = eobjRot;
+      marker.type            = CachedEObjCollision::ShapeType::Box;
+      marker.collPos         = eobjPos;
       marker.width = marker.height = marker.depth = 0.f; // zero-size -> no box drawn
+
+      //transformPos( marker );
       m_cachedEObjCollisions.push_back( marker );
     }
   }
