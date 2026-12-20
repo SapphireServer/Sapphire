@@ -15,6 +15,20 @@ using namespace Sapphire;
 
 namespace Sapphire::ScriptAPI
 {
+  namespace
+  {
+    uint32_t mechanicScriptId( std::string_view name )
+    {
+      uint32_t hash = 2166136261u;
+      for( const auto character : name )
+      {
+        hash ^= static_cast< uint8_t >( character );
+        hash *= 16777619u;
+      }
+      return hash;
+    }
+  }
+
   ScriptObject::ScriptObject( uint32_t id, std::size_t type ) : m_id( id ),
                                                                 m_type( type )
   {
@@ -28,6 +42,45 @@ namespace Sapphire::ScriptAPI
   std::size_t ScriptObject::getType() const
   {
     return m_type;
+  }
+
+  void MechanicScript::update( uint64_t tick, World::Encounter::TimelinePack& pack,
+                               World::Encounter::EncounterPtr pEncounter )
+  {
+  }
+
+  void MechanicScript::onPause( uint64_t nowMs, World::Encounter::TimelinePack& pack, World::Encounter::EncounterPtr pEncounter )
+  {
+  }
+
+  void MechanicScript::onResume( uint64_t deltaMs, uint64_t nowMs, World::Encounter::TimelinePack& pack, World::Encounter::EncounterPtr pEncounter )
+  {
+  }
+
+  MechanicScriptDefinition::MechanicScriptDefinition(
+          std::string name, MechanicFactory factory,
+          std::initializer_list< MechanicFunctionDefinition > functions ) : ScriptObject( mechanicScriptId( name ), typeid( MechanicScriptDefinition ).hash_code() ),
+                                                                            m_name( std::move( name ) ),
+                                                                            m_factory( factory )
+  {
+    for( const auto& function : functions )
+      m_functions.emplace( function.name, function.handler );
+  }
+
+  const std::string& MechanicScriptDefinition::getName() const
+  {
+    return m_name;
+  }
+
+  std::shared_ptr< MechanicScript > MechanicScriptDefinition::createInstance() const
+  {
+    return m_factory ? m_factory() : nullptr;
+  }
+
+  MechanicHandler MechanicScriptDefinition::findFunction( std::string_view name ) const
+  {
+    auto it = m_functions.find( std::string( name ) );
+    return it != m_functions.end() ? it->second : nullptr;
   }
 
   ///////////////////////////////////////////////////////////////////
@@ -235,6 +288,21 @@ namespace Sapphire::ScriptAPI
   {
   }
 
+  void ZoneScript::onEnterMapRange( Territory& teri, Entity::Player& player, const MapRangeEntry& mapRange )
+  {
+  }
+
+  void ZoneScript::onExitMapRange( Territory& teri, Entity::Player& player, const MapRangeEntry& mapRange )
+  {
+  }
+
+  void ZoneScript::onEnterEventRange( Territory& teri, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+  {
+  }
+
+  void ZoneScript::onExitEventRange( Territory& teri, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+  {
+  }
 
   ///////////////////////////////////////////////////////////////////
 
@@ -285,7 +353,6 @@ namespace Sapphire::ScriptAPI
 
   void InstanceContentScript::onDirectorFlagChange( InstanceContent& instance, uint8_t flag )
   {
-
   }
 
   void InstanceContentScript::onDirectorVarChange( InstanceContent& instance, uint8_t var, uint8_t val )
@@ -294,12 +361,26 @@ namespace Sapphire::ScriptAPI
 
   void InstanceContentScript::onCustomVarChange( InstanceContent& instance, uint32_t var, uint64_t val )
   {
-
   }
 
   void InstanceContentScript::onActorDeath( InstanceContent& instance, Entity::Chara& chara )
   {
+  }
 
+  void InstanceContentScript::onEnterMapRange( InstanceContent& instance, Entity::Player& player, const MapRangeEntry& mapRange )
+  {
+  }
+
+  void InstanceContentScript::onExitMapRange( InstanceContent& instance, Entity::Player& player, const MapRangeEntry& mapRange )
+  {
+  }
+
+  void InstanceContentScript::onEnterEventRange( InstanceContent& instance, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+  {
+  }
+
+  void InstanceContentScript::onExitEventRange( InstanceContent& instance, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+  {
   }
 
   ///////////////////////////////////////////////////////////////////
@@ -334,5 +415,20 @@ namespace Sapphire::ScriptAPI
                                             uint16_t param1, uint16_t param2 )
   {
   }
-}
 
+  void QuestBattleScript::onEnterMapRange( QuestBattle& instance, Entity::Player& player, const MapRangeEntry& mapRange )
+  {
+  }
+
+  void QuestBattleScript::onExitMapRange( QuestBattle& instance, Entity::Player& player, const MapRangeEntry& mapRange )
+  {
+  }
+
+  void QuestBattleScript::onEnterEventRange( QuestBattle& instance, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+  {
+  }
+
+  void QuestBattleScript::onExitEventRange( QuestBattle& instance, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+  {
+  }
+}

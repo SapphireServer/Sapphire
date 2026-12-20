@@ -29,12 +29,30 @@ namespace Sapphire::Data
     bool init( const std::string& path );
 
     template< typename T >
-    std::shared_ptr< Excel::ExcelStruct< T > > getRow( uint32_t row, uint32_t subrow = 0 )
+    std::shared_ptr< Excel::ExcelStruct< T > > getRow( uint32_t row )
     {
       auto& sheet = getSheet< T >();
       try
       {
         return sheet.template get_row< T >( row );
+      } catch( const std::runtime_error& ex )
+      {
+        Logger::error( "Error fetching row from sheet {}: {}", getSheetName< T >(), ex.what() );
+
+        return nullptr;
+      } catch( const std::out_of_range& )
+      {
+        return nullptr;
+      }
+    }
+
+    template< typename T >
+    std::shared_ptr< Excel::ExcelStruct< T > > getRow( uint32_t row, uint32_t subRow )
+    {
+      auto& sheet = getSheet< T >();
+      try
+      {
+        return sheet.template get_row< T >( row, subRow );
       } catch( const std::runtime_error& ex )
       {
         Logger::error( "Error fetching row from sheet {}: {}", getSheetName< T >(), ex.what() );

@@ -1784,7 +1784,7 @@ namespace Excel
   {
     Excel::StringOffset Path;
     uint32_t DiscoveryFlag;
-    uint16_t Unknown;
+    uint16_t MapMarker;
     uint16_t Scale;
     uint16_t CategoryNameUI;
     uint16_t NameUI;
@@ -2454,17 +2454,16 @@ namespace Excel
   /* 264378 */
   struct MapMarker
   {
-    int32_t Icon;
-    int32_t Name;
-    int32_t EventSubArg;
-    uint16_t EventArg;
+    uint16_t Icon;
+    int16_t Name;
+    int16_t EventArg;
     int16_t PosX;
     int16_t PosY;
     uint8_t Start;
     uint8_t Layout;
+    int16_t EventSubArg;
     uint8_t TextType;
     uint8_t EventType;
-    int8_t padding0[2];
   };
 
   /* 264379 */
@@ -3955,11 +3954,10 @@ namespace Excel
   struct GimmickRect
   {
     uint32_t LayoutId;
-    uint32_t Param0;
-    uint32_t Param1;
-    uint8_t TriggerIn;
-    uint8_t TriggerOut;
-    int8_t padding0[2];
+    uint32_t Param0[4];
+    uint32_t Param1[4];
+    uint32_t TriggerIn;
+    uint32_t TriggerOut;
   };
 
   /* 363141 */

@@ -10,37 +10,92 @@ public:
   INSTANCE_NAME() : Sapphire::ScriptAPI::InstanceContentScript( INSTANCE_ID )
   { }
 
+
+POPRANGE
+
+  //
+  // Instance State
+  //
   void onInit( InstanceContent& instance ) override
   {
 EOBJ_INIT
   }
 
+  void onReset( InstanceContent& instance ) override
+  {
+  }
+
   void onUpdate( InstanceContent& instance, uint64_t tickCount ) override
   {
-
   }
 
+  void onStateChange( InstanceContent& instance, InstanceContentState oldState, InstanceContentState newState ) override
+  {
+  }
+
+  //
+  // onTalk
+  //
   void onTalk( InstanceContent& instance, Entity::Player& player, Entity::EventObject& eobj, uint32_t eventId ) override
   {
-
   }
-
+    
   void onTalk( InstanceContent& instance, Entity::Player& player, uint32_t eventId, uint64_t actorId ) override
   {
-
   }
 
-  void onEnterTerritory( InstanceContent& instance, Entity::Player& player, uint32_t eventId, uint16_t param1,
-                         uint16_t param2 ) override
+  //
+  // Teri / Position handling
+  //
+  void onEnterTerritory( InstanceContent& instance, Entity::Player& player, uint32_t eventId, uint16_t param1, uint16_t param2 ) override
   {
-
   }
 
   void onLeaveTerritory( InstanceContent& instance, Entity::Player& player ) override
   {
-
+  }
+    
+  void onEnterMapRange( InstanceContent& instance, Entity::Player& player, const MapRangeEntry& mapRange ) override
+  {
   }
 
+  void onExitMapRange( InstanceContent& instance, Entity::Player& player, const MapRangeEntry& mapRange ) override
+  {
+  }
+
+  void onEnterEventRange( InstanceContent& instance, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect ) override
+  {
+  }
+
+  void onExitEventRange( InstanceContent& instance, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect ) override
+  {
+  }
+
+  //
+  // Director and Custom Vars
+  //
+  void onDirectorSeqChange( InstanceContent& instance, uint8_t seq ) override
+  {
+  }
+
+  void onDirectorFlagChange( InstanceContent& instance, uint8_t flag ) override
+  {
+  }
+
+  void onDirectorVarChange( InstanceContent& instance, uint8_t var, uint8_t val ) override
+  {
+  }
+
+  void onCustomVarChange( InstanceContent& instance, uint32_t var, uint64_t val ) override
+  {
+  }
+
+  //
+  // Actor Events
+  //
+  void onActorDeath( InstanceContent& instance, Entity::Chara& chara ) override
+  {
+  }
 };
 
 EXPOSE_SCRIPT( INSTANCE_NAME );

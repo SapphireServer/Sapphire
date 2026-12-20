@@ -8,6 +8,7 @@
 #include <ExdCat.h>
 #include <Exd.h>
 
+#include <array>
 #include <algorithm>
 #include <execution>
 
@@ -29,17 +30,21 @@ Sapphire::InstanceObjectCache::InstanceObjectCache()
   {
     switch( type )
     {
+      case eAssetType::SharedGroup:
       case eAssetType::MapRange:
       case eAssetType::ExitRange:
       case eAssetType::PopRange:
       case eAssetType::EventObject:
       case eAssetType::EventNPC:
       case eAssetType::EventRange:
+      case eAssetType::GimmickRange:
         return true;
       default:
         return false;
     }
   };
+
+  auto gimmickRectExd = exdData.getRows< Excel::GimmickRect >();
 
   size_t scannedTerritoryCount = 0;
   size_t parsedTerritoryCount = 0;
@@ -54,132 +59,102 @@ Sapphire::InstanceObjectCache::InstanceObjectCache()
     path = std::string( "bg/" ) + path.substr( 0, path.find( "/level/" ) );
 
     // TODO: it does feel like this needs to be streamlined into the datReader instead of being done here...
+    // probably add a LVB parser and use that to build the file list. for now this will do
     std::string bgLgbPath( path + "/level/bg.lgb" );
     std::string planmapLgbPath( path + "/level/planmap.lgb" );
     std::string planeventLgbPath( path + "/level/planevent.lgb" );
     std::string plannerLgbPath( path + "/level/planner.lgb" );
-    std::vector< char > bgSection;
-    std::vector< char > planmapSection;
-    std::vector< char > planeventSection;
-    std::vector< char > plannerSection;
+    std::string vfxLgbPath( path + "/level/vfx.lgb" );
 
-    std::unique_ptr< xiv::dat::File > bgFile;
-    std::unique_ptr< xiv::dat::File > planmap_file;
-    std::unique_ptr< xiv::dat::File > planevent_file;
-    std::unique_ptr< xiv::dat::File > planner_file;
-
-    try
+    std::map< std::string, LGB_FILE* > lgbFileMap =
     {
-      if( exdData.getGameData()->doesFileExist( bgLgbPath ) )
-        bgFile = exdData.getGameData()->getFile( bgLgbPath );
-      else
-        continue;
+      { bgLgbPath, nullptr },
+      { planmapLgbPath, nullptr },
+      { planeventLgbPath, nullptr },
+      { plannerLgbPath, nullptr },
+      { vfxLgbPath, nullptr }
+    };
 
-      if( !exdData.getGameData()->doesFileExist( planmapLgbPath ) ||
-          !exdData.getGameData()->doesFileExist( planeventLgbPath ) )
-        continue;
-
-      planmap_file = exdData.getGameData()->getFile( planmapLgbPath );
-      planevent_file = exdData.getGameData()->getFile( planeventLgbPath );
-    }
-    catch( std::runtime_error& )
+    for( auto& [ path, pLgbFile ] : lgbFileMap )
     {
-      // ignore files that aren't found
-      continue;
-    }
-
-    ++parsedTerritoryCount;
-
-    bgSection = bgFile->access_data_sections().at( 0 );
-    planmapSection = planmap_file->access_data_sections().at( 0 );
-    planeventSection = planevent_file->access_data_sections().at( 0 );
-
-    LGB_FILE bgLgb( &bgSection[ 0 ], "bg", &lgbAssetFilter );
-    LGB_FILE planmapLgb( &planmapSection[ 0 ], "planmap", &lgbAssetFilter );
-    LGB_FILE planeventLgb( &planeventSection[ 0 ], "planevent", &lgbAssetFilter );
-
-    std::vector< const LGB_FILE* > lgbList;
-
-    try
-    {
-      if( exdData.getGameData()->doesFileExist( plannerLgbPath ) )
+      try
       {
-        planner_file = exdData.getGameData()->getFile( plannerLgbPath );
-        plannerSection = planner_file->access_data_sections().at( 0 );
-        LGB_FILE plannerLgb( &plannerSection[ 0 ], "planner", &lgbAssetFilter );
+        auto pFile = exdData.getGameData()->getFile( path );
 
-        lgbList = { &bgLgb, &planmapLgb, &planeventLgb, &plannerLgb };
-
-        for( const auto* lgb : lgbList )
+        if( pFile )
         {
-          for( const auto& group : lgb->groups )
+          auto section = pFile->get_data_sections().at( 0 );
+          pLgbFile = new LGB_FILE( &section[ 0 ], &lgbAssetFilter );
+        }
+      }
+      catch( std::runtime_error& e )
+      {
+        Logger::trace( "[InstanceObjectCache] Failed to load file for Zone: {} LGB File: {} Error: {}", id, path, e.what() );
+      }
+    }
+
+    // populate some types with a pre-pass
+    for( const auto& [ path, lgb ] : lgbFileMap )
+    {
+      if( !lgb )
+        continue;
+
+      for( const auto& group : lgb->groups )
+      {
+        for( const auto& pEntry : group.entries )
+        {
+          switch( pEntry->getType() )
           {
-            for( const auto& pEntry : group.entries )
+            case eAssetType::SharedGroup:
             {
-              switch( pEntry->getType() )
-              {
-                case eAssetType::MapRange:
-                {
-                  auto pMapRange = std::reinterpret_pointer_cast< MapRangeEntry >( pEntry );
-                  m_mapRangeCache.insert( id, pMapRange );
-
-                  break;
-                }
-                case eAssetType::ExitRange:
-                {
-                  auto pExitRange = std::reinterpret_pointer_cast< ExitRangeEntry >( pEntry );
-                  m_exitRangeCache.insert( id, pExitRange );
-
-                  break;
-                }
-                case eAssetType::PopRange:
-                {
-                  auto pPopRange = std::reinterpret_pointer_cast< PopRangeEntry >( pEntry );
-                  m_popRangeCache.insert( id, pPopRange );
-                  break;
-                }
-                case eAssetType::CollisionBox:
-                {
-                  break;
-                }
-                case eAssetType::EventObject:
-                {
-                  auto pEObj = std::reinterpret_pointer_cast< EventObjectEntry >( pEntry );
-                  m_eobjCache.insert( 0, pEObj );
-                  m_eobjBaseInstanceMap.emplace( std::make_pair( id, pEObj->header.BaseId ), pEObj->header.InstanceID );
-                  break;
-                }
-                case eAssetType::EventNPC:
-                {
-                  auto pENpc = std::reinterpret_pointer_cast< EventNPCEntry >( pEntry );
-                  m_enpcCache.insert( id, pENpc );
-                  break;
-                }
-                case eAssetType::EventRange:
-                {
-                  auto pEventRange = std::reinterpret_pointer_cast< EventRangeEntry >( pEntry );
-                  m_eventRangeCache.insert( 0, pEventRange );
-                  break;
-                }
-                default:
-                  break;
-              }
+              auto pSharedGroup = std::reinterpret_pointer_cast< SharedGroupEntry >( pEntry );
+              m_sharedGroupCache.insert( 0, pSharedGroup );
+              m_sharedGroupCache.insert( id, pSharedGroup );
             }
+            break;
+            case eAssetType::EventRange:
+            {
+              auto pEventRange = std::reinterpret_pointer_cast< EventRangeEntry >( pEntry );
+              m_eventRangeCache.insert( 0, pEventRange );
+              m_eventRangeCache.insert( id, pEventRange );
+
+
+              for( const auto& row : gimmickRectExd )
+              {
+                const auto& pGimRow = row.second;
+                const auto& rowData = pGimRow->data();
+                if( rowData.LayoutId == pEntry->header.InstanceID )
+                {
+                  auto pGimmick = std::make_shared< Sapphire::InstanceObjectCache::GimmickRect >();
+                  pGimmick->m_pEventRange = pEventRange;
+                  pGimmick->header.InstanceID = pEventRange->header.InstanceID;
+
+                  for( auto i = 0; i < std::size( rowData.Param0 ); ++i )
+                  {
+                    pGimmick->m_param0[ i ] = rowData.Param0[ i ];
+                    pGimmick->m_param1[ i ] = rowData.Param1[ i ];
+                  }
+                  pGimmick->m_triggerIn = static_cast< InstanceObjectCache::GimmickRectTrigger >( rowData.TriggerIn );
+                  pGimmick->m_triggerOut = static_cast< InstanceObjectCache::GimmickRectTrigger >( rowData.TriggerOut );
+
+                  m_gimmickRectCache.insert( id, pGimmick );
+                  break;
+                }
+              }
+              break;
+            }
+            default:
+              break;
           }
         }
-
-        continue;
       }
-
-      lgbList = { &bgLgb, &planmapLgb, &planeventLgb };
-    }
-    catch( std::runtime_error& )
-    {
-      lgbList = { &bgLgb, &planmapLgb, &planeventLgb };
     }
 
-    for( const auto* lgb : lgbList )
+    for( const auto& [ path, lgb ] : lgbFileMap )
     {
+      if( !lgb )
+        continue;
+
       for( const auto& group : lgb->groups )
       {
         for( const auto& pEntry : group.entries )
@@ -190,27 +165,18 @@ Sapphire::InstanceObjectCache::InstanceObjectCache()
             {
               auto pMapRange = std::reinterpret_pointer_cast< MapRangeEntry >( pEntry );
               m_mapRangeCache.insert( id, pMapRange );
-
               break;
             }
             case eAssetType::ExitRange:
             {
               auto pExitRange = std::reinterpret_pointer_cast< ExitRangeEntry >( pEntry );
               m_exitRangeCache.insert( id, pExitRange );
-
               break;
             }
             case eAssetType::PopRange:
             {
               auto pPopRange = std::reinterpret_pointer_cast< PopRangeEntry >( pEntry );
               m_popRangeCache.insert( id, pPopRange );
-              break;
-            }
-            case eAssetType::CollisionBox:
-            {
-              //auto pEObj = std::reinterpret_pointer_cast< LGB_ENPC_ENTRY >( pEntry );
-
-              //Logger::debug( "CollisionBox {}", pEntry->header.nameOffset );
               break;
             }
             case eAssetType::EventObject:
@@ -226,18 +192,17 @@ Sapphire::InstanceObjectCache::InstanceObjectCache()
               m_enpcCache.insert( id, pENpc );
               break;
             }
-            case eAssetType::EventRange:
-            {
-              auto pEventRange = std::reinterpret_pointer_cast< EventRangeEntry >( pEntry );
-              m_eventRangeCache.insert( 0, pEventRange );
-              break;
-            }
             default:
               break;
           }
         }
       }
     }
+
+    // free up any LGB files as we dont need them anymore
+    for( auto& [ path, pLgb ] : lgbFileMap )
+      if( pLgb )
+        delete pLgb;
   }
 
   Logger::info(
@@ -247,8 +212,8 @@ Sapphire::InstanceObjectCache::InstanceObjectCache()
     Common::Util::getTimeMs() - startMs );
 
   Logger::debug(
-    "InstanceObjectCache Cached: MapRange: {} ExitRange: {} PopRange: {} EventObj: {} EventNpc: {} EventRange: {}",
-    m_mapRangeCache.size(), m_exitRangeCache.size(), m_popRangeCache.size(), m_eobjCache.size(), m_enpcCache.size(), m_eventRangeCache.size()
+    "InstanceObjectCache Cached: MapRange: {} ExitRange: {} PopRange: {} EventObj: {} EventNpc: {} EventRange: {} SharedGroup: {}",
+    m_mapRangeCache.size(), m_exitRangeCache.size(), m_popRangeCache.size(), m_eobjCache.size(), m_enpcCache.size(), m_eventRangeCache.size(), m_sharedGroupCache.size()
   );
 }
 
@@ -305,6 +270,11 @@ Sapphire::InstanceObjectCache::ENpcMapPtr
   return m_enpcCache.getAll( zoneId );
 }
 
+Sapphire::InstanceObjectCache::SharedGroupMapPtr Sapphire::InstanceObjectCache::getAllSharedGroups( uint16_t zoneId )
+{
+  return m_sharedGroupCache.getAll( zoneId );
+}
+
 Sapphire::InstanceObjectCache::EventRangePtr Sapphire::InstanceObjectCache::getEventRange( uint32_t eventRangeId )
 {
   return m_eventRangeCache.get( 0, eventRangeId );
@@ -334,4 +304,144 @@ std::shared_ptr< Sapphire::InstanceObjectCache::PopRangeInfo > Sapphire::Instanc
     popInfo->m_territoryTypeId = levelData->data().TerritoryType;
 
   return popInfo;
+}
+
+Sapphire::InstanceObjectCache::SharedGroupPtr Sapphire::InstanceObjectCache::getSharedGroup( uint16_t zoneId, uint32_t instanceId )
+{
+  return m_sharedGroupCache.get( zoneId, instanceId );
+}
+
+std::set< Sapphire::InstanceObjectCache::MapRangePtr > Sapphire::InstanceObjectCache::getMapRangesAtPos( uint16_t zoneId, const Common::Vector3& pos )
+{
+  std::set< Sapphire::InstanceObjectCache::MapRangePtr > ret;
+
+  auto zoneRanges = m_mapRangeCache.getAll( zoneId );
+  if( !zoneRanges )
+    return ret;
+
+  for( const auto& [ id, pMapRange ]: *zoneRanges )
+  {
+    // todo: this is adapted from kawari, verify and support rotations
+    auto translation = pMapRange->header.Transformation.Translation;
+    auto scale = pMapRange->header.Transformation.Scale;
+    auto rot = pMapRange->header.Transformation.Rotation;
+
+    switch( pMapRange->header.triggerBoxType.triggerBoxShape )
+    {
+      case TriggerBoxShapeBox:
+      {
+        auto minX = translation.x - scale.x;
+        auto maxX = translation.x + scale.x;
+
+        auto minY = translation.y - scale.y;
+        auto maxY = translation.y + scale.y;
+
+        auto minZ = translation.z - scale.z;
+        auto maxZ = translation.z + scale.z;
+
+        if( pos.x >= minX && pos.x <= maxX &&
+            pos.y >= minY && pos.y <= maxY &&
+            pos.z >= minZ && pos.z <= maxZ )
+          ret.emplace( pMapRange );
+      }
+      break;
+      case TriggerBoxShapeCylinder:
+      {
+        // todo:
+
+        auto height = scale.y * 2.0f;
+        auto radius = scale.x;
+
+        auto dist = Common::Util::distance2D( translation.x, translation.z, pos.x, pos.z );
+        auto distY = std::fabs( translation.y - pos.y );
+
+        if( dist <= radius && distY <= height )
+          ret.emplace( pMapRange );
+      }
+      break;
+      default:
+        Logger::info( "InstanceObjectCache::getMapRangesAtPos: Unsupported TriggerBoxShape for Instance ID {}", pMapRange->header.InstanceID );
+        break;
+    }
+  }
+  return ret;
+}
+
+std::set< Sapphire::InstanceObjectCache::EventRangePtr > Sapphire::InstanceObjectCache::getEventRangesAtPos( uint16_t zoneId, const Common::Vector3& pos )
+{
+  std::set< Sapphire::InstanceObjectCache::EventRangePtr > ret;
+
+  auto zoneRanges = m_eventRangeCache.getAll( zoneId );
+  if( !zoneRanges )
+    return ret;
+
+  for( const auto& [ id, pEventRange ] : *zoneRanges )
+  {
+    // todo: this is adapted from kawari, verify and support rotations
+    auto translation = pEventRange->header.Transformation.Translation;
+    auto scale = pEventRange->header.Transformation.Scale;
+    auto rot = pEventRange->header.Transformation.Rotation;
+
+    switch( pEventRange->header.triggerBox.triggerBoxShape )
+    {
+      case TriggerBoxShapeBox:
+      {
+        auto minX = translation.x - scale.x;
+        auto maxX = translation.x + scale.x;
+
+        auto minY = translation.y - scale.y;
+        auto maxY = translation.y + scale.y;
+
+        auto minZ = translation.z - scale.z;
+        auto maxZ = translation.z + scale.z;
+
+        if( pos.x >= minX && pos.x <= maxX &&
+            pos.y >= minY && pos.y <= maxY &&
+            pos.z >= minZ && pos.z <= maxZ )
+          ret.emplace( pEventRange );
+      }
+      break;
+      case TriggerBoxShapeCylinder:
+      {
+        // todo:
+
+        auto height = scale.y * 2.0f;
+        auto radius = scale.x;
+
+        auto dist = Common::Util::distance2D( translation.x, translation.z, pos.x, pos.z );
+        auto distY = std::fabs( translation.y - pos.y );
+
+        if( dist <= radius && distY <= height )
+          ret.emplace( pEventRange );
+      }
+      break;
+      default:
+        Logger::info( "InstanceObjectCache::getEventRangesAtPos: Unsupported TriggerBoxShape for Instance ID {}", pEventRange->header.InstanceID );
+        break;
+    }
+  }
+  return ret;
+}
+
+std::set< Sapphire::InstanceObjectCache::GimmickRectPtr > Sapphire::InstanceObjectCache::getGimmickRectsAtPos( uint16_t zoneId, const Common::Vector3& pos )
+{
+  std::set< Sapphire::InstanceObjectCache::GimmickRectPtr > ret;
+
+  auto pCache = m_gimmickRectCache.getAll( zoneId );
+  if( !pCache )
+    return ret; 
+
+  auto eventRanges = getEventRangesAtPos( zoneId, pos );
+
+  for( const auto& pEventRange : eventRanges )
+    for( auto& [ id, pGimmick ] : *pCache )
+      if( pEventRange->header.InstanceID == id )
+        ret.emplace( pGimmick );
+
+  return ret;
+}
+
+Sapphire::InstanceObjectCache::GimmickRectPtr Sapphire::InstanceObjectCache::getGimmickRect( uint16_t zoneId, uint32_t instanceId )
+{
+  return m_gimmickRectCache.get( zoneId, instanceId );
 }

@@ -7,6 +7,7 @@
 #include "Territory/Territory.h"
 #include "Territory/InstanceContent.h"
 #include "Territory/QuestBattle.h"
+#include "Territory/InstanceObjectCache.h"
 #include "Actor/Player.h"
 #include "Actor/EventObject.h"
 #include "Actor/BNpc.h"
@@ -28,6 +29,8 @@
 #include "WorldServer.h"
 
 #include "Quest/Quest.h"
+
+#include <datReader/DatCategories/bg/lgb.h>
 
 using namespace Sapphire::World::Manager;
 // enable the ambiguity fix for every platform to avoid #define nonsense
@@ -1011,6 +1014,134 @@ bool Sapphire::Scripting::ScriptMgr::onSay( Sapphire::Entity::Player& player, ui
       script->onSay( newQuest, player, actor, sayId );
     }
     return true;
+  }
+  return false;
+}
+
+bool Sapphire::Scripting::ScriptMgr::onEnterMapRange( Territory& teri, Entity::Player& player, const MapRangeEntry& mapRange )
+{
+  if( auto pInstance = teri.getAsInstanceContent() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::InstanceContentScript >( pInstance->getDirectorId() );
+    if( script )
+    {
+      script->onEnterMapRange( *pInstance, player, mapRange );
+      return true;
+    }
+  }
+  else if( auto pQuestBattle = teri.getAsQuestBattle() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::QuestBattleScript >( pQuestBattle->getDirectorId() );
+    if( script )
+    {
+      script->onEnterMapRange( *pQuestBattle, player, mapRange );
+      return true;
+    }
+  }
+  else
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::ZoneScript >( teri.getTerritoryTypeId() );
+    if( script )
+    {
+      script->onEnterMapRange( teri, player, mapRange );
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Sapphire::Scripting::ScriptMgr::onExitMapRange( Territory& teri, Entity::Player& player, const MapRangeEntry& mapRange )
+{
+  if( auto pInstance = teri.getAsInstanceContent() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::InstanceContentScript >( pInstance->getDirectorId() );
+    if( script )
+    {
+      script->onExitMapRange( *pInstance, player, mapRange );
+      return true;
+    }
+  }
+  else if( auto pQuestBattle = teri.getAsQuestBattle() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::QuestBattleScript >( pQuestBattle->getDirectorId() );
+    if( script )
+    {
+      script->onExitMapRange( *pQuestBattle, player, mapRange );
+      return true;
+    }
+  }
+  else
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::ZoneScript >( teri.getTerritoryTypeId() );
+    if( script )
+    {
+      script->onExitMapRange( teri, player, mapRange );
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Sapphire::Scripting::ScriptMgr::onEnterEventRange( Territory& teri, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+{
+  if( auto pInstance = teri.getAsInstanceContent() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::InstanceContentScript >( pInstance->getDirectorId() );
+    if( script )
+    {
+      script->onEnterEventRange( *pInstance, player, gimmickRect );
+      return true;
+    }
+  }
+  else if( auto pQuestBattle = teri.getAsQuestBattle() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::QuestBattleScript >( pQuestBattle->getDirectorId() );
+    if( script )
+    {
+      script->onEnterEventRange( *pQuestBattle, player, gimmickRect );
+      return true;
+    }
+  }
+  else
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::ZoneScript >( teri.getTerritoryTypeId() );
+    if( script )
+    {
+      script->onEnterEventRange( teri, player, gimmickRect );
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Sapphire::Scripting::ScriptMgr::onExitEventRange( Territory& teri, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect )
+{
+  if( auto pInstance = teri.getAsInstanceContent() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::InstanceContentScript >( pInstance->getDirectorId() );
+    if( script )
+    {
+      script->onExitEventRange( *pInstance, player, gimmickRect );
+      return true;
+    }
+  }
+  else if( auto pQuestBattle = teri.getAsQuestBattle() )
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::QuestBattleScript >( pQuestBattle->getDirectorId() );
+    if( script )
+    {
+      script->onExitEventRange( *pQuestBattle, player, gimmickRect );
+      return true;
+    }
+  }
+  else
+  {
+    auto script = m_nativeScriptMgr->getScript< Sapphire::ScriptAPI::ZoneScript >( teri.getTerritoryTypeId() );
+    if( script )
+    {
+      script->onExitEventRange( teri, player, gimmickRect );
+      return true;
+    }
   }
   return false;
 }

@@ -9,6 +9,7 @@
 #include <ForwardsCommon.h>
 #include "Notifications/Forwards.h"
 #include "Territory/InstanceContent.h"
+#include "Territory/InstanceObjectCache.h"
 
 namespace Sapphire::Scripting
 {
@@ -153,6 +154,14 @@ namespace Sapphire::Scripting
                                    uint16_t param2 );
 
     bool onDutyComplete( QuestBattle& instance, Entity::Player& player );
+
+    bool onEnterMapRange( Territory& teri, Entity::Player& player, const MapRangeEntry& mapRange );
+
+    bool onExitMapRange( Territory& teri, Entity::Player& player, const MapRangeEntry& mapRange );
+
+    bool onEnterEventRange( Territory& teri, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect );
+
+    bool onExitEventRange( Territory& teri, Entity::Player& player, const InstanceObjectCache::GimmickRect& gimmickRect );
 
     bool loadDir( const std::string& dirname, std::set< std::string >& files, const std::string& ext );
 

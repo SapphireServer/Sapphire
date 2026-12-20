@@ -31,6 +31,10 @@
 
 #include "Action/ActionResult.h"
 
+#include "AI/Controller/Controller.h"
+
+#include <Encounter/Encounter.h>
+
 #include "Network/GameConnection.h"
 
 #include "Script/ScriptMgr.h"
@@ -42,6 +46,10 @@
 #include <Random/RNGMgr.h>
 #include <Navi/NaviMgr.h>
 #include "Math/CalcStats.h"
+
+#include <Territory/InstanceObjectCache.h>
+
+#include <datReader/DatCategories/bg/lgb.h>
 
 #include <nlohmann/json.hpp>
 
@@ -172,9 +180,10 @@ Territory::Territory( uint16_t territoryTypeId, uint32_t guId, const std::string
   m_ident.territoryTypeId = territoryTypeId;
   loadWeatherRates();
 
+  loadServerPaths();
+
   loadBNpcs();
 
-  loadServerPaths();
 
   m_currentWeather = getNextWeather();
 }
@@ -401,7 +410,7 @@ void Territory::removeActor( const Entity::GameObjectPtr& pActor )
   {
     // todo: remove status effects by flag zoning
     auto pChara = pActor->getAsChara();
-    pChara->removeSingleStatusEffectByFlag( Common::StatusEffectFlag::GroundTarget );
+    pChara->removeStatusEffectByFlag( Common::StatusEffectFlag::GroundTarget );
   }
 
   if( pActor->isPlayer() )
@@ -423,8 +432,15 @@ void Territory::removeActor( const Entity::GameObjectPtr& pActor )
   }
   else if( pActor->isBattleNpc() )
   {
-    if( m_pNaviProvider )
-      m_pNaviProvider->removeAgent( pActor->getAsChara()->getAgentId() );
+    auto pBNpc = pActor->getAsBNpc();
+    pBNpc->detachController();
+
+    if( m_pNaviProvider && pBNpc->getAgentId() != -1 )
+      m_pNaviProvider->removeAgent( pBNpc->getAgentId() );
+
+    pBNpc->setAgentId( -1 );
+    pBNpc->setNaviIsPathing( false );
+    pBNpc->setPathingActive( false );
     m_bNpcMap.erase( pActor->getId() );
   }
   else if( pActor->isEventObj() )
@@ -607,10 +623,154 @@ bool Territory::update( uint64_t tickCount )
     m_lastActivityTime = tickCount;
 
   // todo: probably a separate list for bnpcs?
-  for( const auto& [ ownerId, pArea ] : m_playerAreaObjects )
+  auto tmpAreaObjects = m_playerAreaObjects;
+  for( const auto& [ ownerId, pArea ] : tmpAreaObjects )
   {
     if( m_playerMap.find( ownerId ) == m_playerMap.end() )
       removeActor( pArea );
+  }
+
+  // update encounters
+  for( const auto& [ name, pEncounter ] : m_encounters )
+    if( pEncounter->getStatus() != World::Encounter::EncounterStatus::UNINITIALIZED )
+      pEncounter->update( tickCount );
+
+  // handle event range gimmick enter/exit
+  {
+    auto& scriptMgr = Common::Service< Scripting::ScriptMgr >::ref();
+    auto newRects = std::unordered_map< uint32_t, std::set< uint32_t > >();
+    auto gimmickMap = std::unordered_map< uint32_t, InstanceObjectCache::GimmickRectPtr >();
+
+    auto& objCache = Common::Service< Sapphire::InstanceObjectCache >::ref();
+    auto teriTypeId = getTerritoryTypeId();
+
+    // build list of currently active gimmickrects
+    for( const auto& [ layoutId, playerIds ] : m_gimmickRectInsideMap )
+    {
+      newRects[ layoutId ] = {};
+      gimmickMap[ layoutId ] = objCache.getGimmickRect( teriTypeId, layoutId );
+    }
+
+    // build new list of active gimmick rects
+    for( const auto& [ playerId, pPlayer ] : m_playerMap )
+    {
+      auto entriesAtPos = objCache.getGimmickRectsAtPos( getTerritoryTypeId(), pPlayer->getPos() );
+
+      for( const auto& pEntry : entriesAtPos )
+      {
+        newRects[ pEntry->header.InstanceID ].insert( playerId );
+        gimmickMap[ pEntry->header.InstanceID ] = pEntry;
+      }
+    }
+
+    // compare new and old gimmick rect map, calling onExit/onEnter as appropriate
+    for( const auto& [ layoutId, playerIds ] : newRects )
+    {
+      const auto& oldList = m_gimmickRectInsideMap[ layoutId ];
+      const auto& newList = newRects[ layoutId ];
+
+      const auto& pEntry = gimmickMap[ layoutId ];
+
+      // find entries a player is no longer inside
+      for( const auto& id : oldList )
+      {
+        // not found in new map but found in old one, call onExitEventRange
+        if( newList.count( id ) == 0 && oldList.count( id ) == 1 )
+        {
+          if( auto it = m_playerMap.find( id ); it != m_playerMap.end() )
+          {
+            // todo: pGimmick->triggerOut
+
+            Logger::info( "Player {} Left EventRange {}", id, layoutId );
+            scriptMgr.onExitEventRange( *this, *it->second, *pEntry );
+          }
+        }
+      }
+
+      // find entries a player is now inside
+      for( const auto& id : newList )
+      {
+        // found in new map but not found in old one, call onEnterEventRange
+        if( newList.count( id ) == 1 && oldList.count( id ) == 0 )
+        {
+          if( auto it = m_playerMap.find( id ); it != m_playerMap.end() )
+          {
+            // todo: pGimmick->triggerIn
+            
+            Logger::info( "Player {} Entered EventRange {}", id, layoutId );
+            scriptMgr.onEnterEventRange( *this, *it->second, *pEntry );
+          }
+        }
+      }
+    }
+    m_gimmickRectInsideMap = newRects;
+  }
+
+  // handle map range enter/exit
+  {
+    auto& scriptMgr = Common::Service< Scripting::ScriptMgr >::ref();
+    auto newMap = std::unordered_map< uint32_t, std::set< uint32_t > >();
+    auto mapRangeMap = std::unordered_map< uint32_t, InstanceObjectCache::MapRangePtr >();
+
+    auto& objCache = Common::Service< Sapphire::InstanceObjectCache >::ref();
+    auto teriTypeId = getTerritoryTypeId();
+
+    // build list of currently active map ranges
+    for( const auto& [ layoutId, playerIds ] : m_mapRangeInsideMap )
+    {
+      newMap[ layoutId ] = {};
+      mapRangeMap[ layoutId ] = objCache.getMapRange( teriTypeId, layoutId );
+    }
+
+    // build new list of active map ranges
+    for( const auto& [ playerId, pPlayer ] : m_playerMap )
+    {
+      auto entriesAtPos = objCache.getMapRangesAtPos( getTerritoryTypeId(), pPlayer->getPos() );
+
+      for( const auto& pEntry : entriesAtPos )
+      {
+        newMap[ pEntry->header.InstanceID ].insert( playerId );
+        mapRangeMap[ pEntry->header.InstanceID ] = pEntry;
+      }
+    }
+
+    // compare new and old map, calling onExit/onEnter as appropriate
+    for( const auto& [ layoutId, playerIds ] : newMap )
+    {
+      const auto& oldList = m_mapRangeInsideMap[ layoutId ];
+      const auto& newList = newMap[ layoutId ];
+
+      const auto& pEntry = mapRangeMap[ layoutId ];
+
+      // find entries a player is no longer inside
+      for( const auto& id : oldList )
+      {
+        // not found in new map but found in old one, call onExitMapRange
+        if( newList.count( id ) == 0 && oldList.count( id ) == 1 )
+        {
+          if( auto it = m_playerMap.find( id ); it != m_playerMap.end() )
+          {
+            Logger::info( "Player {} Left MapRange {}", id, layoutId );
+            scriptMgr.onExitMapRange( *this, *it->second, *pEntry );
+          }
+        }
+      }
+
+      // find entries a player is now inside
+      for( const auto& id : newList )
+      {
+        // found in new map but not found in old one, call onEnterMapRange
+        if( newList.count( id ) == 1 && oldList.count( id ) == 0 )
+        {
+          if( auto it = m_playerMap.find( id ); it != m_playerMap.end() )
+          {
+            Logger::info( "Player {} Entered MapRange {}", id, layoutId );
+            scriptMgr.onEnterMapRange( *this, *it->second, *pEntry );
+          }
+        }
+      }
+    }
+    m_mapRangeInsideMap = newMap;
   }
 
   m_lastUpdate = tickCount;
@@ -622,13 +782,14 @@ void Territory::updateSessions( uint64_t tickCount, bool changedWeather )
 {
   auto& server = Common::Service< World::WorldServer >::ref();
   // update sessions in this zone
-  for( auto it = m_playerMap.begin(); it != m_playerMap.end(); )
-  {
-    auto pPlayer = it->second;
 
+  auto tmpPlayers = m_playerMap;
+  for( const auto& [ id, pPlayer ] : tmpPlayers )
+  {
+    // todo: should this ever be possible?
     if( !pPlayer )
     {
-      it = m_playerMap.erase( it );
+      m_playerMap.erase( id );
       continue;
     }
 
@@ -637,7 +798,7 @@ void Territory::updateSessions( uint64_t tickCount, bool changedWeather )
     {
       Logger::debug( "[{}] removeActor( pPlayer );", pPlayer->getId() );
       removeActor( pPlayer );
-      return;
+      continue;
     }
 
     if( changedWeather )
@@ -656,10 +817,12 @@ void Territory::updateSessions( uint64_t tickCount, bool changedWeather )
     }
 
     // this session is not linked to this area anymore, remove it from zone session list
-    if( pPlayer->getTerritoryId() != getGuId() )
-      return;
-
-    ++it;
+    if( pPlayer->getTerritoryId() != m_guId || !pPlayer->isConnected() )
+    {
+      Logger::debug( "[{}] removeActor( pPlayer );", pPlayer->getId() );
+      removeActor( pPlayer );
+      continue;
+    }
   }
 }
 
@@ -1006,14 +1169,46 @@ uint32_t Territory::getNextEncounterId()
   return m_nextEncounterId++;
 }
 
+World::Encounter::EncounterPtr Territory::registerEncounterDefinition( const World::Encounter::EncounterDefinition& def, Event::DirectorPtr pDirector )
+{
+  auto pEncounter = std::make_shared< World::Encounter::Encounter >( shared_from_this(), pDirector, def );
+  addEncounter( def.key, pEncounter );
+  return pEncounter;
+}
+
+void Territory::addEncounter( const std::string& name, World::Encounter::EncounterPtr pEncounter )
+{
+  // todo: override option?
+  if( m_encounters.find( name ) != m_encounters.end() )
+    Logger::debug( "Territory::addEncounter: Replacing Encounter by name {}", name );
+
+  m_encounters[ name ] = pEncounter;
+}
+
+World::Encounter::EncounterPtr Territory::getEncounter( const std::string& name )
+{
+  if( auto it = m_encounters.find( name ); it != m_encounters.end() )
+    return it->second;
+  return nullptr;
+}
+
+const std::unordered_map< std::string, World::Encounter::EncounterPtr >& Territory::getEncounters()
+{
+  return m_encounters;
+}
+
 Entity::BNpcPtr Territory::createBNpcFromLayoutId( uint32_t layoutId, uint32_t hp, Common::BNpcType bnpcType,
-                                                   uint32_t triggerOwnerId )
+                                                   uint32_t triggerOwnerId, World::AI::Controller::ControllerUPtr pController )
 {
   auto infoPtr = m_bNpcBaseMap.find( layoutId );
   if( infoPtr == m_bNpcBaseMap.end() )
     return nullptr;
 
   auto pBNpc = std::make_shared< Entity::BNpc >( getNextActorId(), infoPtr->second, *this, hp, bnpcType );
+
+  if( pController )
+    pBNpc->setController( std::move( pController ) );
+
   pBNpc->init();
   pBNpc->setTriggerOwnerId( triggerOwnerId );
   pushActor( pBNpc );
@@ -1021,13 +1216,17 @@ Entity::BNpcPtr Territory::createBNpcFromLayoutId( uint32_t layoutId, uint32_t h
 }
 
 Entity::BNpcPtr Territory::createBNpcFromLayoutIdNoPush( uint32_t layoutId, uint32_t hp, Common::BNpcType bnpcType,
-                                                         uint32_t triggerOwnerId )
+                                                         uint32_t triggerOwnerId, World::AI::Controller::ControllerUPtr pController )
 {
   auto infoPtr = m_bNpcBaseMap.find( layoutId );
   if( infoPtr == m_bNpcBaseMap.end() )
     return nullptr;
 
   auto pBNpc = std::make_shared< Entity::BNpc >( getNextActorId(), infoPtr->second, *this, hp, bnpcType );
+
+  if( pController )
+    pBNpc->setController( std::move( pController ) );
+
   pBNpc->init();
   pBNpc->setTriggerOwnerId( triggerOwnerId );
   return pBNpc;
