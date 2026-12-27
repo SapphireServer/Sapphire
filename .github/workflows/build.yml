@@ -41,8 +41,10 @@ jobs:
       matrix:
         cmakeArgs:
           - -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-          - -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-        
+          # Use the clang-cl bundled with Visual Studio: the runner's standalone LLVM in C:\Program Files\LLVM
+          # comes first on PATH and can be too old for the MSVC STL (error STL1000)
+          - -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER="${env:VCINSTALLDIR}Tools/Llvm/x64/bin/clang-cl.exe" -DCMAKE_CXX_COMPILER="${env:VCINSTALLDIR}Tools/Llvm/x64/bin/clang-cl.exe"
+
     runs-on: windows-2025
       
     steps:
