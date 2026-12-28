@@ -1,6 +1,7 @@
 #include "Selector.h"
 
 #include <Actor/Chara.h>
+#include "Logging/Logger.h"
 
 namespace Sapphire
 {
@@ -36,7 +37,13 @@ namespace Sapphire
     {
       auto& filterV = filterJ.value();
       auto name = filterV.at( "type" ).get< std::string >();
-      auto typeId = filterMap.find( name )->second;
+      auto typeIt = filterMap.find( name );
+      if( typeIt == filterMap.end() )
+      {
+        Logger::error( "Selector::from_json: unknown filter type '{}', skipping", name );
+        continue;
+      }
+      auto typeId = typeIt->second;
       auto negate = filterV.at( "negate" ).get< bool >();
       auto enforceOnRandom = filterV.at( "enforceOnRandom" ).get< bool >();
 
@@ -114,7 +121,8 @@ namespace Sapphire
         break;
 
         default:
-          break;
+          Logger::error( "Selector::from_json: filter type '{}' has no handler, skipping", name );
+          continue;
       }
       pFilter->setNegate( negate );
       pFilter->setEnforcedOnRandomFill( enforceOnRandom );
