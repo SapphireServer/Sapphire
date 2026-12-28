@@ -1307,7 +1307,7 @@ void DebugCommandMgr::questBattle( char* data, Entity::Player& player, std::shar
     char objName[128];
     uint8_t state;
 
-    sscanf( params.c_str(), "%s %hhu", objName, &state );
+    sscanf( params.c_str(), "%127s %hhu", objName, &state );
 
     auto instance = std::dynamic_pointer_cast< QuestBattle >( pCurrentZone );
     if( !instance )
@@ -1325,7 +1325,7 @@ void DebugCommandMgr::questBattle( char* data, Entity::Player& player, std::shar
     uint32_t state1;
     uint32_t state2;
 
-    sscanf( params.c_str(), "%s %i %i", objName, &state1, &state2 );
+    sscanf( params.c_str(), "%255s %i %i", objName, &state1, &state2 );
 
     auto instance = std::dynamic_pointer_cast< QuestBattle >( pCurrentZone );
     if( !instance )
