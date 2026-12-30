@@ -15,10 +15,8 @@
 #include <datReaderPs3/Exd.h>
 #include <datReaderPs3/Exh.h>
 
-#include <Database/DbLoader.h>
 #include <Database/ZoneDbConnection.h>
 #include <Database/DbWorkerPool.h>
-#include <Database/PreparedStatement.h>
 
 #include <ZoneEditor.h>
 #include <LgbViewer.h>

@@ -123,10 +123,7 @@ ItemPtr ItemMgr::loadItem( uint64_t uId )
   //  1 catalogId, 2 stack, 3 reservedFlag, 4 signatureId, 5 flags, 6 durability, 7 refine, 8 materia_0, 9 materia_1,
   //  10 materia_2, 11 materia_3, 12 materia_4, 13 stain, 14 pattern, 15 buffer_0, 16 buffer_1, 17 buffer_2,
   //  18 buffer_3, 19 buffer_4
-  auto query = db.getPreparedStatement( Db::CHARA_ITEMGLOBAL_SELECT );
-  query->setUInt64( 1, uId );
-
-  auto itemRes = db.query( query );
+  auto itemRes = db.query( Db::CHARA_ITEMGLOBAL_SELECT, uId );
   if( !itemRes || !itemRes->next() )
     return nullptr;
 

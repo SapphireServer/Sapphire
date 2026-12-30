@@ -104,7 +104,6 @@ bool ServerState::initGameData()
 
 bool ServerState::initMySQLConnection()
 {
-  Sapphire::Db::DbLoader loader;
   Sapphire::Db::ConnectionInfo database;
 
   database.host = m_mysqlHost;
@@ -115,8 +114,7 @@ bool ServerState::initMySQLConnection()
   database.asyncThreads = 2;
   database.syncThreads = 2;
 
-  loader.addDb( g_charaDb, database );
-  if( !loader.initDbs() )
+  if( !g_charaDb.open( database ) )
     return false;
 
   m_mysqlConnected = true;

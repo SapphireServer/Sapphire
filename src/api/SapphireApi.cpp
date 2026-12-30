@@ -14,12 +14,8 @@ using namespace Sapphire::Api;
 
 bool SapphireApi::login( const std::string& username, const std::string& pass, std::string& sId )
 {
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME_PASS );
-  stmt->setString( 1, username );
-  stmt->setString( 2, pass );
-
   // check if a user with that name / password exists
-  auto pQR = g_charaDb.query( stmt );
+  auto pQR = g_charaDb.query( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME_PASS, username, pass );
   // found?
   if( !pQR || !pQR->next() )
     return false;
@@ -72,30 +68,21 @@ bool SapphireApi::insertSession( const uint32_t accountId, std::string& sId )
 bool SapphireApi::createAccount( const std::string& username, const std::string& pass, std::string& sId )
 {
   // get account from login name
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME );
-  stmt->setString( 1, username );
-
-  auto pQR = g_charaDb.query( stmt );
+  auto pQR = g_charaDb.query( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME, username );
   // found?
   if( pQR && pQR->next() )
     return false;
 
   // we are clear and can create a new account
   // get the next free account id
-  auto stmtMaxId = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_SEL_MAX_ID );
-  pQR = g_charaDb.query( stmtMaxId );
+  pQR = g_charaDb.query( Db::ZoneDbStatements::ACCOUNT_SEL_MAX_ID );
   if( !pQR || !pQR->next() )
     return false;
   uint32_t accountId = pQR->getUInt( 1 ) + 1;
 
-  auto stmtInsert = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_INS );
-  stmtInsert->setUInt( 1, accountId );
-  stmtInsert->setString( 2, username );
-  stmtInsert->setString( 3, pass );
-  stmtInsert->setUInt( 4, static_cast< uint32_t >( time( nullptr ) ) );
-
   // store the account to the db
-  g_charaDb.directExecute( stmtInsert );
+  g_charaDb.directExecute( Db::ZoneDbStatements::ACCOUNT_INS, accountId, username, pass,
+                           static_cast< uint32_t >( time( nullptr ) ) );
 
 
   if( !login( username, pass, sId ) )
@@ -215,10 +202,7 @@ std::vector< PlayerMinimal > SapphireApi::getCharList( uint32_t accountId )
 
   std::vector< Api::PlayerMinimal > charList;
 
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_BY_ACCOUNT_ID );
-  stmt->setUInt( 1, accountId );
-
-  auto pQR = g_charaDb.query( stmt );
+  auto pQR = g_charaDb.query( Db::ZoneDbStatements::CHARA_SEL_BY_ACCOUNT_ID, accountId );
   if( !pQR )
     return charList;
 
@@ -237,10 +221,7 @@ std::vector< PlayerMinimal > SapphireApi::getCharList( uint32_t accountId )
 
 bool SapphireApi::checkNameTaken( std::string_view name )
 {
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_BY_NAME );
-  stmt->setString( 1, std::string( name ) );
-
-  auto pQR = g_charaDb.query( stmt );
+  auto pQR = g_charaDb.query( Db::ZoneDbStatements::CHARA_SEL_BY_NAME, std::string( name ) );
 
   if( !pQR || !pQR->next() )
     return false;

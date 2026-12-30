@@ -29,10 +29,7 @@ bool Player::loadFromDb( uint64_t characterId )
   m_characterId = characterId;
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL );  
-
-  stmt->set( 1, characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_SEL, characterId );
 
   if( !res || !res->next() )
     return false;
@@ -190,10 +187,7 @@ bool Player::loadFromDb( uint64_t characterId )
 bool Player::loadActiveQuests()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_QUEST );
-
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_SEL_QUEST, m_characterId );
   if( !res )
     return false;
 
@@ -223,10 +217,7 @@ bool Player::loadActiveQuests()
 bool Player::loadAchievements()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_ACHIEV_SEL );
-
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_ACHIEV_SEL, m_characterId );
   if( !res )
     return false;
 
@@ -269,9 +260,7 @@ bool Player::loadClassData()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
   // ClassIdx, Exp, Lvl, BorrowAction
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_CLASS_SEL );
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_CLASS_SEL, m_characterId );
   if( !res )
     return false;
 
@@ -296,9 +285,7 @@ bool Player::loadClassData()
 bool Player::loadSearchInfo()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_SEARCHINFO );
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_SEL_SEARCHINFO, m_characterId );
 
   if( !res || !res->next() )
   {
@@ -321,9 +308,7 @@ bool Player::loadSearchInfo()
 bool Player::loadHuntingLog()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_MONSTERNOTE_SEL );
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_MONSTERNOTE_SEL, m_characterId );
 
   if( !res || !res->next() )
   {
@@ -385,118 +370,100 @@ void Player::updateDbChara() const
   "QuestTracking 48, GrandCompany 49, GrandCompanyRank 50, Discovery 51, GMRank 52, Unlocks 53, "
   "CFPenaltyUntil 54, Pose 55"*/
 
-  auto stmt = db.getPreparedStatement( Db::CHARA_UP );
-
-  stmt->setInt( 1, getHp() );
-  stmt->setInt( 2, getMp() );
-  stmt->setInt( 3, getTp() ); // TP
-  stmt->setInt( 4, 0 ); // GP
-  stmt->setInt( 5, 0 ); // Mode
-  stmt->setUInt( 6, m_mount ); // Mount
-  stmt->setInt( 7, 0 ); // InvicibleGM
-  stmt->setInt( 8, m_voice );
-
   std::vector< uint8_t > customVec( sizeof( m_customize ) );
   std::memcpy( customVec.data(), m_customize, sizeof( m_customize ) );
-  stmt->setBinary( 9, customVec );
-
-  stmt->setInt64( 10, m_modelMainWeapon );
-  stmt->setInt64( 11, m_modelSubWeapon );
-  stmt->setInt64( 12, m_modelSystemWeapon );
 
   std::vector< uint8_t > modelVec( sizeof( m_modelEquip ) );
   std::memcpy( modelVec.data(), m_modelEquip, sizeof( m_modelEquip ) );
-  stmt->setBinary( 13, modelVec );
-
-  stmt->setInt( 14, m_emoteMode ); // EmodeModeType
-  stmt->setInt( 15, 0 ); // Language
-
-  stmt->setInt( 16, static_cast< uint32_t >( m_bNewGame ) );
-  stmt->setInt( 17, static_cast< uint32_t >( m_bNewAdventurer ) );
-
-  stmt->setInt( 18, m_territoryTypeId ); // TerritoryType
-  stmt->setInt( 19, m_territoryId ); // TerritoryId
-  stmt->setDouble( 20, m_pos.x );
-  stmt->setDouble( 21, m_pos.y );
-  stmt->setDouble( 22, m_pos.z );
-  stmt->setDouble( 23, getRot() );
-
-  stmt->setInt( 24, m_prevTerritoryTypeId ); // OTerritoryType
-  stmt->setInt( 25, m_prevTerritoryId ); // OTerritoryId
-  stmt->setDouble( 26, m_prevPos.x );
-  stmt->setDouble( 27, m_prevPos.y );
-  stmt->setDouble( 28, m_prevPos.z );
-  stmt->setDouble( 29, m_prevRot );
-
-  stmt->setInt( 30, static_cast< uint8_t >( getClass() ) );
-  stmt->setInt( 31, static_cast< uint8_t >( getStatus() ) );
-  stmt->setInt( 32, m_playTime );
-  stmt->setInt( 33, m_homePoint );
-
-  stmt->setBinary( 34, { 0, 0, 0 } ); // FavoritePoint
-  stmt->setInt( 35, 0 ); // RestPoint
-  stmt->setInt( 36, m_activeTitle ); // ActiveTitle
 
   std::vector< uint8_t > titleListVec( sizeof( m_titleList ) );
   std::memcpy( titleListVec.data(), m_titleList.data(), m_titleList.size() );
-  stmt->setBinary( 37, titleListVec );
 
   std::vector< uint8_t > aetheryteVec( m_aetheryte.size() );
   std::memcpy( aetheryteVec.data(), m_aetheryte.data(), m_aetheryte.size() );
-  stmt->setBinary( 38, aetheryteVec );
 
   std::vector< uint8_t > howToVec( sizeof( m_howTo ) );
   std::memcpy( howToVec.data(), m_howTo.data(), m_howTo.size() );
-  stmt->setBinary( 39, howToVec );
 
   std::vector< uint8_t > minionsVec( sizeof( m_minionGuide ) );
   std::memcpy( minionsVec.data(), m_minionGuide.data(), m_minionGuide.size() );
-  stmt->setBinary( 40, minionsVec );
 
   std::vector< uint8_t > mountsVec( sizeof( m_mountGuide ) );
   std::memcpy( mountsVec.data(), m_mountGuide.data(), m_mountGuide.size() );
-  stmt->setBinary( 41, mountsVec );
 
   std::vector< uint8_t > orchestrionVec( m_orchestrion.size() );
   std::memcpy( orchestrionVec.data(), m_orchestrion.data(), m_orchestrion.size() );
-  stmt->setBinary( 42, orchestrionVec );
 
-  stmt->setInt( 43, m_equippedMannequin ); // EquippedMannequin
-
-  stmt->setInt( 44, 0 ); // DisplayFlags
   std::vector< uint8_t > questCompleteVec( m_questCompleteFlags.size() );
   std::memcpy( questCompleteVec.data(), m_questCompleteFlags.data(), m_questCompleteFlags.size() );
-  stmt->setBinary( 45, questCompleteVec );
-
-  stmt->setInt( 46, m_openingSequence );
 
   std::vector< uint8_t > questTrackerVec( sizeof( m_questTracking ) );
   std::memcpy( questTrackerVec.data(), m_questTracking.data(), sizeof( m_questTracking ) );
-  stmt->setBinary( 47, questTrackerVec );
-
-  stmt->setInt( 48, m_gc ); // DisplayFlags
-
-  stmt->setBinary( 49, { m_gcRank[ 0 ], m_gcRank[ 1 ], m_gcRank[ 2 ] } );
 
   std::vector< uint8_t > discoveryVec( m_discovery.size() );
   std::memcpy( discoveryVec.data(), m_discovery.data(), m_discovery.size() );
-  stmt->setBinary( 50, discoveryVec );
-
-  stmt->setInt( 51, m_gmRank );
-
-  stmt->setInt( 52, m_configFlags );
 
   std::vector< uint8_t > unlockVec( m_unlocks.size() );
   std::memcpy( unlockVec.data(), m_unlocks.data(), m_unlocks.size() );
-  stmt->setBinary( 53, unlockVec );
 
-  stmt->setInt( 54, m_cfPenaltyUntil );
-
-  stmt->setInt( 55, m_pose );
-
-  stmt->setUInt64( 56, m_characterId );
-
-  db.execute( stmt );
+  db.execute( Db::CHARA_UP,
+              getHp(), // 1
+              getMp(), // 2
+              getTp(), // 3 TP
+              0, // 4 GP
+              0, // 5 Mode
+              m_mount, // 6 Mount
+              0, // 7 InvicibleGM
+              m_voice, // 8
+              std::move( customVec ), // 9 Customize
+              m_modelMainWeapon, // 10
+              m_modelSubWeapon, // 11
+              m_modelSystemWeapon, // 12
+              std::move( modelVec ), // 13 ModelEquip
+              m_emoteMode, // 14 EmodeModeType
+              0, // 15 Language
+              m_bNewGame, // 16
+              m_bNewAdventurer, // 17
+              m_territoryTypeId, // 18 TerritoryType
+              m_territoryId, // 19 TerritoryId
+              m_pos.x, // 20
+              m_pos.y, // 21
+              m_pos.z, // 22
+              getRot(), // 23
+              m_prevTerritoryTypeId, // 24 OTerritoryType
+              m_prevTerritoryId, // 25 OTerritoryId
+              m_prevPos.x, // 26
+              m_prevPos.y, // 27
+              m_prevPos.z, // 28
+              m_prevRot, // 29
+              static_cast< uint8_t >( getClass() ), // 30
+              static_cast< uint8_t >( getStatus() ), // 31
+              m_playTime, // 32
+              m_homePoint, // 33
+              std::vector< uint8_t >{ 0, 0, 0 }, // 34 FavoritePoint
+              0, // 35 RestPoint
+              m_activeTitle, // 36 ActiveTitle
+              std::move( titleListVec ), // 37
+              std::move( aetheryteVec ), // 38
+              std::move( howToVec ), // 39
+              std::move( minionsVec ), // 40
+              std::move( mountsVec ), // 41
+              std::move( orchestrionVec ), // 42
+              m_equippedMannequin, // 43 EquippedMannequin
+              0, // 44 DisplayFlags
+              std::move( questCompleteVec ), // 45
+              m_openingSequence, // 46
+              std::move( questTrackerVec ), // 47
+              m_gc, // 48
+              std::vector< uint8_t >{ m_gcRank[ 0 ], m_gcRank[ 1 ], m_gcRank[ 2 ] }, // 49 GrandCompanyRank
+              std::move( discoveryVec ), // 50
+              m_gmRank, // 51
+              m_configFlags, // 52
+              std::move( unlockVec ), // 53
+              m_cfPenaltyUntil, // 54
+              m_pose, // 55
+              m_characterId // 56
+  );
 }
 
 void Player::updateDbClass() const
@@ -507,52 +474,58 @@ void Player::updateDbClass() const
   auto& borrowAction = m_borrowActions[ classJobIndex ];
 
   //Exp = ?, Lvl = ?, BorrowAction = ? WHERE CharacterId = ? AND ClassIdx = ?
-  auto stmtS = db.getPreparedStatement( Db::CHARA_CLASS_UP );
-  stmtS->setInt( 1, getCurrentExp() );
-  stmtS->setInt( 2, getLevel() );
-
   std::vector< uint8_t > borrowActionVec( borrowAction.size() * 4 );
   std::memcpy( borrowActionVec.data(), borrowAction.data(), borrowAction.size() * 4 );
-  stmtS->setBinary( 3, borrowActionVec );
 
-  stmtS->setUInt64( 4, m_characterId );
-  stmtS->setInt( 5, classJobIndex );
-  db.execute( stmtS );
+  db.execute( Db::CHARA_CLASS_UP,
+              getCurrentExp(),
+              getLevel(),
+              std::move( borrowActionVec ),
+              m_characterId,
+              classJobIndex );
 }
 
 void Player::updateDbMonsterNote()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
   // Category_0-11
-  auto stmt = db.getPreparedStatement( Db::CHARA_MONSTERNOTE_UP );
-  //std::array< std::vector< uint8_t >, 12 > vectors;
-  std::vector< uint8_t > vector( 41 );
-  for( uint8_t i = 0; i < m_huntingLogEntries.size(); ++i )
+  std::array< std::vector< uint8_t >, Common::ARRSIZE_MONSTERNOTE > categories;
+  for( size_t i = 0; i < categories.size(); ++i )
   {
+    auto& vector = categories[ i ];
+    vector.resize( 41 );
     vector[ 0 ] = m_huntingLogEntries[ i ].rank;
 
     std::memcpy( &vector[ 1 ], reinterpret_cast< uint8_t* >( m_huntingLogEntries[ i ].entries ), 40 );
-    stmt->setBinary( i + 1, vector );
   }
-  stmt->setUInt64( 13, m_characterId );
-  db.execute( stmt );
+
+  db.execute( Db::CHARA_MONSTERNOTE_UP,
+              std::move( categories[ 0 ] ), // Category_0
+              std::move( categories[ 1 ] ),
+              std::move( categories[ 2 ] ),
+              std::move( categories[ 3 ] ),
+              std::move( categories[ 4 ] ),
+              std::move( categories[ 5 ] ),
+              std::move( categories[ 6 ] ),
+              std::move( categories[ 7 ] ),
+              std::move( categories[ 8 ] ),
+              std::move( categories[ 9 ] ),
+              std::move( categories[ 10 ] ),
+              std::move( categories[ 11 ] ), // Category_11
+              m_characterId );
 }
 
 void Player::updateDbFriendList()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::CHARA_FRIENDLIST_UP );
-
   std::vector< uint8_t > friendIds( 1600 );
   std::vector< uint8_t > inviteIds( 1600 );
 
   std::memcpy( friendIds.data(), m_friendList.data(), 1600 );
   std::memcpy( inviteIds.data(), m_friendInviteList.data(), 1600 );
-  stmt->setBinary( 1, friendIds );
-  stmt->setBinary( 2, inviteIds );
-  stmt->setUInt64( 3, m_characterId );
-  db.execute( stmt );
+
+  db.execute( Db::CHARA_FRIENDLIST_UP, std::move( friendIds ), std::move( inviteIds ), m_characterId );
 }
 
 
@@ -560,21 +533,16 @@ void Player::updateDbBlacklist()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::CHARA_BLACKLIST_UP );
-
   std::vector< uint8_t > blIds( 1600 );
 
   std::memcpy( blIds.data(), m_blacklist.data(), 1600 );
-  stmt->setBinary( 1, blIds );
-  stmt->setUInt64( 2, m_characterId );
-  db.execute( stmt );
+
+  db.execute( Db::CHARA_BLACKLIST_UP, std::move( blIds ), m_characterId );
 }
 
 void Player::updateDbAchievement()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-
-  auto stmt = db.getPreparedStatement( Db::CHARA_ACHIEV_UP );
 
   std::vector< uint32_t > flattenMap;
   flattenMap.reserve( m_achievementData.progressData.size() * 2 );
@@ -592,46 +560,27 @@ void Player::updateDbAchievement()
   std::memcpy( progressList.data(), flattenMap.data(), progressList.size() );
   std::memcpy( history.data(), m_achievementData.history.data(), history.size() );
 
-  stmt->setBinary( 1, unlockList );
-  stmt->setBinary( 2, progressList );
-  stmt->setBinary( 3, history );
-  stmt->setUInt64( 4, m_characterId );
-  db.execute( stmt );
+  db.execute( Db::CHARA_ACHIEV_UP, std::move( unlockList ), std::move( progressList ), std::move( history ), m_characterId );
 }
 
 
 void Player::insertDbClass( const uint8_t classJobIndex, uint8_t level ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmtClass = db.getPreparedStatement( Db::CHARA_CLASS_INS );
   auto& borrowAction = m_borrowActions[ classJobIndex ];
 
-  stmtClass->setUInt64( 1, m_characterId );
-  stmtClass->setInt( 2, classJobIndex );
-  stmtClass->setInt( 3, 0 );
-  stmtClass->setInt( 4, level );
   std::vector< uint8_t > borrowActionVec( borrowAction.size() );
-  stmtClass->setBinary( 5, borrowActionVec );
-  db.directExecute( stmtClass );
+  db.directExecute( Db::CHARA_CLASS_INS, m_characterId, classJobIndex, 0, level, borrowActionVec );
 }
 
 void Player::updateDbSearchInfo() const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmtS = db.getPreparedStatement( Db::CHARA_SEARCHINFO_UP_SELECTCLASS );
-  stmtS->setInt( 1, m_searchSelectClass );
-  stmtS->setUInt64( 2, m_characterId );
-  db.execute( stmtS );
+  db.execute( Db::CHARA_SEARCHINFO_UP_SELECTCLASS, m_searchSelectClass, m_characterId );
 
-  auto stmtS1 = db.getPreparedStatement( Db::CHARA_SEARCHINFO_UP_SELECTREGION );
-  stmtS1->setInt( 1, m_searchSelectRegion );
-  stmtS1->setUInt64( 2, m_characterId );
-  db.execute( stmtS1 );
+  db.execute( Db::CHARA_SEARCHINFO_UP_SELECTREGION, m_searchSelectRegion, m_characterId );
 
-  auto stmtS2 = db.getPreparedStatement( Db::CHARA_SEARCHINFO_UP_SEARCHCOMMENT );
-  stmtS2->setString( 1, std::string( m_searchMessage ) );
-  stmtS2->setUInt64( 2, m_characterId );
-  db.execute( stmtS2 );
+  db.execute( Db::CHARA_SEARCHINFO_UP_SEARCHCOMMENT, std::string( m_searchMessage ), m_characterId );
 }
 
 void Player::updateDbAllQuests() const
@@ -642,69 +591,50 @@ void Player::updateDbAllQuests() const
     if( m_quests[ i ].getId() == 0 )
       continue;
 
-    auto stmtS3 = db.getPreparedStatement( Db::CHARA_QUEST_UP );
-    stmtS3->setInt( 1, m_quests[ i ].getSeq() );
-    stmtS3->setInt( 2, m_quests[ i ].getFlags() );
-    stmtS3->setInt( 3, m_quests[ i ].getUI8A() );
-    stmtS3->setInt( 4, m_quests[ i ].getUI8B() );
-    stmtS3->setInt( 5, m_quests[ i ].getUI8C() );
-    stmtS3->setInt( 6, m_quests[ i ].getUI8D() );
-    stmtS3->setInt( 7, m_quests[ i ].getUI8E() );
-    stmtS3->setInt( 8, m_quests[ i ].getUI8F() );
-    // todo: do we remove this col from the db? was padding but now unused in 2.x
-    stmtS3->setInt( 9, 0 );
-    stmtS3->setUInt64( 10, m_characterId );
-    stmtS3->setInt( 11, m_quests[ i ].getId() );
-    db.execute( stmtS3 );
-
+    db.execute( Db::CHARA_QUEST_UP,
+                m_quests[ i ].getSeq(),
+                m_quests[ i ].getFlags(),
+                m_quests[ i ].getUI8A(),
+                m_quests[ i ].getUI8B(),
+                m_quests[ i ].getUI8C(),
+                m_quests[ i ].getUI8D(),
+                m_quests[ i ].getUI8E(),
+                m_quests[ i ].getUI8F(),
+                // todo: do we remove this col from the db? was padding but now unused in 2.x
+                0,
+                m_characterId,
+                m_quests[ i ].getId() );
   }
 }
 
 void Player::deleteDbQuest( uint16_t questId ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::CHARA_QUEST_DEL );
-  stmt->setUInt64( 1, m_characterId );
-  stmt->setInt( 2, questId );
-  db.execute( stmt );
+  db.execute( Db::CHARA_QUEST_DEL, m_characterId, questId );
 }
 
 void Player::insertDbQuest( uint16_t questId, uint8_t index, uint8_t seq ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::CHARA_QUEST_INS );
-  stmt->setUInt64( 1, m_characterId );
-  stmt->setInt( 2, index );
-  stmt->setInt( 3, questId );
-  stmt->setInt( 4, seq );
-  stmt->setInt( 5, 0 );
-  stmt->setInt( 6, 0 );
-  stmt->setInt( 7, 0 );
-  stmt->setInt( 8, 0 );
-  stmt->setInt( 9, 0 );
-  stmt->setInt( 10, 0 );
-  stmt->setInt( 11, 0 );
-  stmt->setInt( 12, 0 );
-  db.execute( stmt );
+  db.execute( Db::CHARA_QUEST_INS, m_characterId, index, questId, seq, 0, 0, 0, 0, 0, 0, 0, 0 );
 }
 
 void Player::insertDbQuest( const World::Quest& quest, uint8_t index ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::CHARA_QUEST_INS );
-  stmt->setUInt64( 1, m_characterId );
-  stmt->setInt( 2, index );
-  stmt->setInt( 3, quest.getId() );
-  stmt->setInt( 4, quest.getSeq() );
-  stmt->setInt( 5, quest.getFlags() );
-  stmt->setInt( 6, quest.getUI8A() );
-  stmt->setInt( 7, quest.getUI8B() );
-  stmt->setInt( 8, quest.getUI8C() );
-  stmt->setInt( 9, quest.getUI8D() );
-  stmt->setInt( 10, quest.getUI8E() );
-  stmt->setInt( 11, quest.getUI8F() );
-  stmt->setInt( 12, 0 );
-  db.execute( stmt );
+  db.execute( Db::CHARA_QUEST_INS,
+              m_characterId,
+              index,
+              quest.getId(),
+              quest.getSeq(),
+              quest.getFlags(),
+              quest.getUI8A(),
+              quest.getUI8B(),
+              quest.getUI8C(),
+              quest.getUI8D(),
+              quest.getUI8E(),
+              quest.getUI8F(),
+              0 );
 }
 
 ItemPtr Player::createItem( uint32_t catalogId, uint32_t quantity, bool isHq )
@@ -846,9 +776,7 @@ bool Player::loadInventory()
 bool Player::loadFriendList()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_FRIENDLIST_SEL );
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_FRIENDLIST_SEL, m_characterId );
 
   if( !res || !res->next() )
   {
@@ -871,9 +799,7 @@ bool Player::loadFriendList()
 bool Player::loadBlacklist()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_BLACKLIST_SEL );
-  stmt->setUInt64( 1, m_characterId );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::ZoneDbStatements::CHARA_BLACKLIST_SEL, m_characterId );
 
   if( !res || !res->next() )
   {

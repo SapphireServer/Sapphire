@@ -26,10 +26,7 @@ PlayerMinimal::PlayerMinimal() :
 void PlayerMinimal::load( uint64_t charId )
 {
 
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_MINIMAL );
-
-  stmt->setUInt64( 1, charId );
-  auto res = g_charaDb.query( stmt );
+  auto res = g_charaDb.query( Db::ZoneDbStatements::CHARA_SEL_MINIMAL, charId );
 
   if( !res || !res->next() )
     return;
@@ -64,10 +61,7 @@ void PlayerMinimal::load( uint64_t charId )
   res.reset();
 
   // SELECT ClassIdx, Exp, Lvl
-  auto stmtClass = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_CLASS_SEL );
-  stmtClass->setUInt64( 1, m_characterId );
-
-  auto resClass = g_charaDb.query( stmtClass );
+  auto resClass = g_charaDb.query( Db::ZoneDbStatements::CHARA_CLASS_SEL, m_characterId );
   if( !resClass )
     return;
 
@@ -259,48 +253,30 @@ void PlayerMinimal::saveAsNew()
   }
 
   // CharacterId, ClassIdx, Exp, Lvl, BorrowAction
-  auto stmtClass = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_CLASS_INS );
-  stmtClass->setUInt64( 1, m_characterId );
-  stmtClass->setInt( 2, g_exdData.getRow< Excel::ClassJob >( m_class )->data().WorkIndex );
-  stmtClass->setInt( 3, 0 );
-  stmtClass->setInt( 4, 1 );
   std::vector< uint8_t > borrowActionVec( Common::ARRSIZE_BORROWACTION * 4 );
-  stmtClass->setBinary( 5, borrowActionVec );
-  g_charaDb.directExecute( stmtClass );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_CLASS_INS, m_characterId,
+                           static_cast< int32_t >( g_exdData.getRow< Excel::ClassJob >( m_class )->data().WorkIndex ),
+                           0, 1, borrowActionVec );
 
-  auto stmtSearchInfo = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEARCHINFO_INS );
-  stmtSearchInfo->setUInt64( 1, m_characterId );
-  g_charaDb.directExecute( stmtSearchInfo );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_SEARCHINFO_INS, m_characterId );
 
   // Friend list related
-  auto stmtFriendList = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_FRIENDLIST_INS );
   std::vector< uint8_t > friendIds( 1600, 0 );
   std::vector< uint8_t > inviteIds( 1600, 0 );
 
-  stmtFriendList->setUInt64( 1, m_characterId );
-  stmtFriendList->setBinary( 2, friendIds );
-  stmtFriendList->setBinary( 3, inviteIds );
-  g_charaDb.directExecute( stmtFriendList );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_FRIENDLIST_INS, m_characterId, friendIds, inviteIds );
 
   // Blacklist related
-  auto stmtBlacklist = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_BLACKLIST_INS );
   std::vector< uint8_t > blIds( 1600, 0 );
 
-  stmtBlacklist->setUInt64( 1, m_characterId );
-  stmtBlacklist->setBinary( 2, blIds );
-  g_charaDb.directExecute( stmtBlacklist );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_BLACKLIST_INS, m_characterId, blIds );
 
   // Achievement related
-  auto stmtAchv = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_ACHIEV_INS );
   std::vector< uint8_t > unlock( 2048 / 8, 0 );
   std::vector< uint8_t > progressData( 8, 0 );
   std::vector< uint8_t > history( 5 * 4, 0 );
 
-  stmtAchv->setUInt64( 1, m_characterId );
-  stmtAchv->setBinary( 2, unlock );
-  stmtAchv->setBinary( 3, progressData );
-  stmtAchv->setBinary( 4, history );
-  g_charaDb.directExecute( stmtAchv );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_ACHIEV_INS, m_characterId, unlock, progressData, history );
 
 
   /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -329,11 +305,12 @@ void PlayerMinimal::saveAsNew()
   createCurrencyDbContainer();
   createInvDbContainer( InventoryType::Crystal );
 
-  auto stmtMonsterNote = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_MONSTERNOTE_INS );
-  stmtMonsterNote->setUInt64( 1, m_characterId );
-  for( uint8_t i = 1; i <= Common::ARRSIZE_MONSTERNOTE; ++i )
-    stmtMonsterNote->setBinary( i + 1, monsterNote );
-  g_charaDb.directExecute( stmtMonsterNote );
+  // CharacterId, Category_0 .. Category_11 (one blob per ARRSIZE_MONSTERNOTE category)
+  static_assert( Common::ARRSIZE_MONSTERNOTE == 12, "CHARA_MONSTERNOTE_INS binds one blob per category" );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_MONSTERNOTE_INS, m_characterId,
+                           monsterNote, monsterNote, monsterNote, monsterNote,
+                           monsterNote, monsterNote, monsterNote, monsterNote,
+                           monsterNote, monsterNote, monsterNote, monsterNote );
 
   ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   /// SETUP EQUIPMENT / STARTING GEAR
@@ -412,69 +389,34 @@ void PlayerMinimal::saveAsNew()
 
 
   memcpy( modelEquip.data(), equipModel, modelEquip.size() );
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_INS );
-  stmt->set( 1, m_accountId );
-  stmt->set( 2, m_characterId );
-  stmt->set( 3, m_id );
-
-  stmt->setString( 4, std::string( m_name ) );
-  stmt->setInt( 5, 100 );
-  stmt->setInt( 6, 100 );
-  stmt->setBinary( 7, customize );
-  stmt->setInt( 8, m_voice );
-  stmt->setInt( 9, 1 );
-  stmt->setInt( 10, startZone );
-  stmt->setDouble( 11, x );
-  stmt->setDouble( 12, y );
-  stmt->setDouble( 13, z );
-  stmt->setDouble( 14, o );
-  stmt->setBinary( 15, modelEquip );
-  stmt->setInt( 16, 1 );
-  stmt->setInt( 17, m_guardianDeity );
-  stmt->setInt( 18, m_birthDay );
-  stmt->setInt( 19, m_birthMonth );
-  stmt->setInt( 20, m_class );
-  stmt->setInt( 21, 1 );
-  stmt->setInt( 22, m_class );
-  stmt->setInt( 23, homePoint );
-  stmt->setInt( 24, startTown );
-  stmt->setBinary( 25, discovery );
-  stmt->setBinary( 26, howTo );
-  stmt->setBinary( 27, questComplete );
-  stmt->setBinary( 28, unlocks );
-  stmt->setBinary( 29, questTracking8 );
-  stmt->setBinary( 30, aetherytes );
-  stmt->setInt( 31, m_gmRank );
-  stmt->setBinary( 32, mountGuide );
-  stmt->setBinary( 33, orchestrion );
-  stmt->set( 34, modelMainWeapon );
-  g_charaDb.directExecute( stmt );
+  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_INS,
+                           m_accountId, m_characterId, m_id,
+                           std::string( m_name ), 100, 100,
+                           customize, m_voice, 1, startZone,
+                           static_cast< double >( x ), static_cast< double >( y ),
+                           static_cast< double >( z ), static_cast< double >( o ),
+                           modelEquip,
+                           1, m_guardianDeity, m_birthDay, m_birthMonth, m_class, 1, m_class,
+                           homePoint, startTown,
+                           discovery, howTo, questComplete, unlocks, questTracking8, aetherytes,
+                           m_gmRank, mountGuide, orchestrion, modelMainWeapon );
 
 }
 
 void PlayerMinimal::insertDbGlobalItem( uint32_t itemId, uint64_t uniqueId ) const
 {
-  auto stmtItemGlobal = g_charaDb.getPreparedStatement( Db::CHARA_ITEMGLOBAL_INS );
-  stmtItemGlobal->setUInt64( 1, m_characterId );
-  stmtItemGlobal->setInt64( 2, uniqueId );
-  stmtItemGlobal->setInt( 3, itemId );
-  stmtItemGlobal->setInt( 4, 1 ); // stack of 1
-  g_charaDb.directExecute( stmtItemGlobal );
+  // stack of 1
+  g_charaDb.directExecute( Db::CHARA_ITEMGLOBAL_INS, m_characterId, static_cast< int64_t >( uniqueId ), itemId, 1 );
 }
 
 void PlayerMinimal::createInvDbContainer( uint16_t slot ) const
 {
-  auto stmtCreateInv = g_charaDb.getPreparedStatement( Db::CHARA_ITEMINV_INS );
-  stmtCreateInv->setUInt64( 1, m_characterId );
-  stmtCreateInv->setInt( 2, slot );
-  g_charaDb.directExecute( stmtCreateInv );
+  g_charaDb.directExecute( Db::CHARA_ITEMINV_INS, m_characterId, slot );
 }
 
 void PlayerMinimal::createCurrencyDbContainer() const
 {
-  auto stmtCreateInv = g_charaDb.getPreparedStatement( Db::CHARA_CURRENCYINV_INS );
-  stmtCreateInv->setUInt64( 1, m_characterId );
-  g_charaDb.directExecute( stmtCreateInv );
+  g_charaDb.directExecute( Db::CHARA_CURRENCYINV_INS, m_characterId );
 }
 
 uint64_t PlayerMinimal::getNextUId64() const

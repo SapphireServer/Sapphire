@@ -329,12 +329,7 @@ void FreeCompanyMgr::dbInsertMember( uint64_t fcId, uint64_t characterId, uint8_
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   /*! FreeCompanyId, FcMemberId, HierarchyType, LastLogout */
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::FC_MEMBERS_INS );
-  stmt->setUInt64( 1, fcId );
-  stmt->setUInt64( 2, characterId );
-  stmt->setUInt( 3, hierarchyId );
-  stmt->setUInt( 4, 0 );
-  db.directExecute( stmt );
+  db.directExecute( Db::ZoneDbStatements::FC_MEMBERS_INS, fcId, characterId, hierarchyId, uint32_t{ 0 } );
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -347,70 +342,65 @@ void FreeCompanyMgr::dbInsertFc( const FreeCompany& fc )
   //FreeCompanyId, MasterCharacterId, FcName, FcTag, FcCredit, FcCreditAccumu, FcRank, FcPoint,
   //ReputationList, CrestId, CreateDate, GrandCompanyID, FcStatus, FcBoard, FcMotto
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::FC_INS );
-  stmt->setUInt64( 1, fc.getId() );
-  stmt->setUInt64( 2, fc.getMasterId() );
-  stmt->setString( 3, fc.getName() );
-  stmt->setString( 4, fc.getTag() );
-  stmt->setUInt64( 5, 0 );
-  stmt->setUInt64( 6, 0 );
-  stmt->setUInt( 7, 1 );
-  stmt->setUInt64( 8, 0 );
   std::vector< uint8_t > rep( 24 );
-  stmt->setBinary( 9, rep );
-  stmt->setUInt64( 10, 0 );
-  stmt->setUInt( 11, Common::Util::getTimeSeconds() );
-  stmt->setUInt( 12, fc.getGrandCompany() );
-  stmt->setUInt( 13, static_cast< uint8_t >( Common::FreeCompanyStatus::InviteStart ) );
-  stmt->setString( 14, std::string( "" ) );
-  stmt->setString( 15, std::string( "" ) );
-  db.directExecute( stmt );
+  db.directExecute( Db::ZoneDbStatements::FC_INS,
+                    fc.getId(),
+                    fc.getMasterId(),
+                    fc.getName(),
+                    fc.getTag(),
+                    uint64_t{ 0 }, // FcCredit
+                    uint64_t{ 0 }, // FcCreditAccumu
+                    uint32_t{ 1 }, // FcRank
+                    uint64_t{ 0 }, // FcPoint
+                    rep, // ReputationList
+                    uint64_t{ 0 }, // CrestId
+                    Common::Util::getTimeSeconds(),
+                    fc.getGrandCompany(),
+                    static_cast< uint8_t >( Common::FreeCompanyStatus::InviteStart ),
+                    std::string(), // FcBoard
+                    std::string() ); // FcMotto
 }
 
 void FreeCompanyMgr::dbUpdateFc( const FreeCompany& fc )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto query = db.getPreparedStatement( Db::FC_UP );
-
   /*  MasterCharacterId = ?, FcName = ?, FcTag = ?, FcCredit = ?, FcCreditAccumu = ?,
    *  FcRank = ?, FcPoint = ?, ReputationList = ?, CrestId = ?,"
    *  CreateDate = ?, GrandCompanyID = ?, FcStatus = ?, FcBoard = ?, "
    *  FcMotto = ?, ActiveActionList = ?, , ActiveActionLeftTimeList = ?, StockActionList = ? "
    */
 
-  query->setUInt64( 1, fc.getMasterId() );
-  query->setString( 2, fc.getName() );
-  query->setString( 3, fc.getTag() );
-  query->setUInt64( 4, fc.getCredit() );
-  query->setUInt64( 5, fc.getCreditAccumulated() );
-  query->setUInt( 6, fc.getRank() );
-  query->setUInt64( 7, fc.getPoints() );
   std::vector< uint8_t > repList( 24 );
-  query->setBinary( 8, repList );
-  query->setUInt64( 9, fc.getCrest() );
-  query->setUInt( 10, fc.getCreateDate() );
-  query->setUInt( 11, fc.getGrandCompany() );
-  query->setUInt( 12, static_cast< uint8_t >( fc.getFcStatus() ) );
-  query->setString( 13, fc.getFcBoard() );
-  query->setString( 14, fc.getFcMotto() );
   std::vector< uint8_t > activeActionList( 24 );
-  query->setBinary( 15, activeActionList );
   std::vector< uint8_t > activeActionLeftTimeList( 24 );
-  query->setBinary( 16, activeActionLeftTimeList );
   std::vector< uint8_t > stockActionList( 120 );
-  query->setBinary( 17, stockActionList );
 
-  query->setInt64( 18, static_cast< int64_t >( fc.getId() ) );
-  db.execute( query );
-
+  db.execute( Db::FC_UP,
+              fc.getMasterId(),
+              fc.getName(),
+              fc.getTag(),
+              fc.getCredit(),
+              fc.getCreditAccumulated(),
+              fc.getRank(),
+              fc.getPoints(),
+              std::move( repList ),
+              fc.getCrest(),
+              fc.getCreateDate(),
+              fc.getGrandCompany(),
+              static_cast< uint8_t >( fc.getFcStatus() ),
+              fc.getFcBoard(),
+              fc.getFcMotto(),
+              std::move( activeActionList ),
+              std::move( activeActionLeftTimeList ),
+              std::move( stockActionList ),
+              static_cast< int64_t >( fc.getId() ) );
 }
 
 std::vector< FreeCompanyPtr > FreeCompanyMgr::dbSelectFcsAll()
 {
   std::vector< FreeCompanyPtr > fcList;
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto query = db.getPreparedStatement( Db::FC_SEL_ALL );
-  auto res = db.query( query );
+  auto res = db.query( Db::FC_SEL_ALL );
   if( !res )
     return fcList;
 
@@ -456,9 +446,7 @@ std::vector< FreeCompany::FcMember > FreeCompanyMgr::dbSelectMembersByFc( uint64
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   /* FcMemberId, HierarchyType, LastLogout */
-  auto queryMember = db.getPreparedStatement( Db::FC_MEMBERS_SEL_FC );
-  queryMember->setUInt64( 1, fcId );
-  auto resMember = db.query( queryMember );
+  auto resMember = db.query( Db::FC_MEMBERS_SEL_FC, fcId );
   if( !resMember )
     return memberList;
 

@@ -1,23 +1,13 @@
 #pragma once
 
-#include <atomic>
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
-
-#include "Util/LockedWaitQueue.h"
 #include "DbCommon.h"
-#include "MySqlConnection.h"
+#include <MySqlConnection.h>
+#include <MySqlPreparedResultSet.h>
+#include <chrono>
+#include <optional>
 
 namespace Sapphire::Db
 {
-  class DatabaseWorker;
-  class PreparedStatement;
-  class Operation;
-  class DbWorker;
-  using PreparedStmtScopedPtr = std::unique_ptr< PreparedStatement >;
-
   enum ConnectionFlags
   {
     CONNECTION_ASYNC = 0x1,
@@ -25,79 +15,43 @@ namespace Sapphire::Db
     CONNECTION_BOTH = CONNECTION_ASYNC | CONNECTION_SYNC
   };
 
-  using PreparedStatementMap = std::map< uint32_t, std::pair< std::string, ConnectionFlags > >;
-
-  class DbConnection :
-    public std::enable_shared_from_this< DbConnection >
+  // Used by one worker or one synchronous lease at a time.
+  class DbConnection
   {
   public:
-    constexpr static bool DEFAULT_STREAMING = false;
+    explicit DbConnection( const ConnectionInfo& info, ConnectionFlags flags = CONNECTION_SYNC );
+    virtual ~DbConnection() = default;
+    DbConnection( const DbConnection& ) = delete;
+    DbConnection& operator=( const DbConnection& ) = delete;
 
-    // Constructor for synchronous connections.
-    DbConnection( ConnectionInfo& connInfo );
-
-    // Constructor for asynchronous connections.
-    DbConnection( Common::Util::LockedWaitQueue< std::shared_ptr< Operation > >* queue, ConnectionInfo& connInfo );
-
-    virtual ~DbConnection();
-
-    virtual uint32_t open();
-
+    bool open();
     void close();
-
-    bool prepareStatements();
+    bool ping();
+    std::string escapeString( std::string_view text );
 
     bool execute( const std::string& sql );
-
-    bool execute( std::shared_ptr< PreparedStatement > stmt );
-
-    std::shared_ptr< Mysql::ResultSet > query( const std::string& sql, bool streaming = DEFAULT_STREAMING );
-
-    std::shared_ptr< Mysql::ResultSet > query( std::shared_ptr< PreparedStatement > stmt );
-
-    void beginTransaction();
-
-    void rollbackTransaction();
-
-    void commitTransaction();
-
-    bool ping();
-
-    uint32_t getLastError();
-
-    bool lockIfReady();
-
-    void unlock();
-
-    std::shared_ptr< Mysql::Connection > getConnection()
-    {
-      return m_pConnection;
-    }
-
-    std::shared_ptr< Mysql::PreparedStatement > getPreparedStatement( uint32_t index );
-
-    void prepareStatement( uint32_t index, const std::string& sql, ConnectionFlags flags );
-
-    virtual void doPrepareStatements() {};
+    bool execute( uint32_t index, Mysql::Parameters parameters );
+    std::shared_ptr< Mysql::ResultSet > query( const std::string& sql, bool streaming = false );
+    std::shared_ptr< Mysql::PreparedResultSet > query( uint32_t index, Mysql::Parameters parameters );
 
   protected:
-    std::vector< std::shared_ptr< Mysql::PreparedStatement > > m_stmts;
-    PreparedStatementMap m_queries;
-    bool m_reconnecting;
-    bool m_prepareError;
+    struct Session
+    {
+      std::shared_ptr< Mysql::Connection > connection;
+      std::vector< std::shared_ptr< Mysql::PreparedStatement > > statements;
+      Mysql::PreparedStatement& statement( uint32_t index );
+    };
+
+    // Standalone connections (Toolkit) use raw SQL and have no catalog.
+    virtual void prepareStatements( Session& session ) {}
+    const ConnectionFlags m_flags;
 
   private:
-    Common::Util::LockedWaitQueue< std::shared_ptr< Operation > >* m_queue;
-    std::shared_ptr< DbWorker > m_worker;
-    std::shared_ptr< Mysql::Connection > m_pConnection;
-    ConnectionInfo& m_connectionInfo;
-    ConnectionFlags m_connectionFlags;
-    std::atomic_bool m_inUse{ false };
+    const ConnectionInfo m_info;
+    std::optional< Session > m_session;
+    std::chrono::steady_clock::time_point m_lastActivity;
 
-    DbConnection( DbConnection const& right ) = delete;
-
-    DbConnection& operator=( DbConnection const& right ) = delete;
+    template< typename Operation >
+    auto run( Operation operation );
   };
-
 }
-

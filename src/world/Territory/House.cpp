@@ -25,18 +25,13 @@ void Sapphire::House::updateHouseDb()
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   // BuildTime = 1, Aetheryte = 2, Comment = 3, HouseName = 4, Endorsements = 5, HouseId = 6
-  auto stmt = db.getPreparedStatement( Db::HOUSING_HOUSE_UP );
-  stmt->setUInt( 6, m_houseId );
-
-  stmt->setInt64( 1, static_cast< int64_t >( m_buildTime ) );
-  stmt->setBool( 2, m_hasAetheryte );
-
-  stmt->setString( 3, m_estateComment );
-  stmt->setString( 4, m_estateName );
-
-  stmt->setUInt64( 5, 0 );
-
-  db.execute( stmt );
+  db.execute( Db::HOUSING_HOUSE_UP,
+              static_cast< int64_t >( m_buildTime ), // BuildTime
+              m_hasAetheryte, // Aetheryte
+              m_estateComment, // Comment
+              m_estateName, // HouseName
+              uint64_t{ 0 }, // Endorsements
+              m_houseId ); // HouseId
 }
 
 uint32_t Sapphire::House::getLandSetId() const

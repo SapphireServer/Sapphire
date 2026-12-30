@@ -222,19 +222,10 @@ bool OldMon::connectToDatabase()
   try
   {
     m_dbConnection = std::make_shared< Sapphire::Db::DbConnection >( m_dbConnectionInfo );
-    uint32_t result = m_dbConnection->open();
-
-    if( result == 0 )
-    {
-      m_dbConnectionOpen = true;
-      return true;
-    }
-    else
-    {
-      m_dbConnectionOpen = false;
+    m_dbConnectionOpen = m_dbConnection->open();
+    if( !m_dbConnectionOpen )
       m_dbConnection.reset();
-      return false;
-    }
+    return m_dbConnectionOpen;
   } catch( const std::exception& e )
   {
     printf( "Database connection failed: %s\n", e.what() );
@@ -342,9 +333,7 @@ void OldMon::showDbConfigDialog()
     try
     {
       auto testConnection = std::make_shared< Sapphire::Db::DbConnection >( testInfo );
-      uint32_t result = testConnection->open();
-
-      if( result == 0 )
+      if( testConnection->open() )
       {
         testConnection->close();
         ImGui::OpenPopup( "Connection Success" );

@@ -1,91 +1,87 @@
 #pragma once
 
-#include <array>
-#include <string>
-#include <vector>
-
-#include "Util/LockedWaitQueue.h"
 #include "DbConnection.h"
-#include "MySqlPreparedResultSet.h"
+#include "Util/LockedWaitQueue.h"
+#include <functional>
+#include <thread>
+#include <tuple>
 
 namespace Sapphire::Db
 {
-
-  template< typename T >
-  class LockedWaitQueue;
-
-  class Operation;
-
-  class PreparedStatement;
-
-  struct ConnectionInfo;
-
   template< class T >
   class DbWorkerPool
   {
-  private:
-    enum InternalIndex
-    {
-      IDX_ASYNC,
-      IDX_SYNCH,
-      IDX_SIZE
-    };
-
   public:
-    DbWorkerPool();
+    using Statement = typename T::Statements;
 
     ~DbWorkerPool();
-
-    void setConnectionInfo( const ConnectionInfo& info, uint8_t asyncThreads, uint8_t synchThreads );
-
-    uint32_t open();
-
+    bool open( const ConnectionInfo& info );
     void close();
+    void keepAlive();
+    std::string escapeString( std::string_view text );
 
-    bool prepareStatements();
+    std::shared_ptr< Mysql::ResultSet > query( const std::string& sql, bool streaming = false );
+    bool directExecute( const std::string& sql );
+    void execute( std::string sql );
 
-    const ConnectionInfo& getConnectionInfo() const
+    template< typename... Args >
+    std::shared_ptr< Mysql::PreparedResultSet > query( Statement index, const Args&... args )
     {
-      return m_connectionInfo;
+      auto connection = acquire();
+      auto result = connection->query( index, { args... } );
+      // The cursor still reads from the cached native statement until destruction.
+      if( result )
+        result->setLifetimeGuard( std::shared_ptr< void >( std::move( connection ) ) );
+      return result;
     }
 
-    // Async execution
-    void execute( const std::string& sql );
+    template< typename... Args >
+    bool directExecute( Statement index, const Args&... args )
+    {
+      return acquire()->execute( index, { args... } );
+    }
 
-    void execute( std::shared_ptr< PreparedStatement > stmt );
-
-    // Sync execution
-    void directExecute( const std::string& sql );
-
-    void directExecute( std::shared_ptr< PreparedStatement > stmt );
-
-    std::shared_ptr< Mysql::ResultSet >
-    query( const std::string& sql, std::shared_ptr< T > connection = nullptr, bool streaming = DbConnection::DEFAULT_STREAMING );
-
-    std::shared_ptr< Mysql::PreparedResultSet > query( std::shared_ptr< PreparedStatement > stmt );
-
-    using PreparedStatementIndex = typename T::Statements;
-
-    std::shared_ptr< PreparedStatement > getPreparedStatement( PreparedStatementIndex index );
-
-    [[nodiscard]] std::string escapeString( std::string_view str );
-
-    void keepAlive();
+    template< typename... Args >
+    void execute( Statement index, Args... args )
+    {
+      // The queue owns every argument. Bind only on the worker that runs the command.
+      enqueue( [index, values = std::make_tuple( own( std::move( args ) )... )]( T& connection )
+      {
+        std::apply( [&]( const auto&... inputs ) { connection.execute( index, { inputs... } ); }, values );
+      } );
+    }
 
   private:
-    uint32_t openConnections( InternalIndex type, uint8_t numConnections );
+    template< typename Arg >
+    static auto own( Arg&& value )
+    {
+      if constexpr( std::is_same_v< Arg, std::string_view > || std::is_same_v< Arg, const char* > || std::is_same_v< Arg, char* > )
+        return std::string( value );
+      else
+        return std::move( value );
+    }
 
-    void enqueue( std::shared_ptr< Operation > op );
+    using Job = std::function< void( T& ) >;
+    using Connections = Common::Util::LockedWaitQueue< std::unique_ptr< T > >;
 
-    std::shared_ptr< T > getFreeConnection();
+    // Outstanding results can outlive the pool, including across close/open.
+    struct ReturnConnection
+    {
+      std::weak_ptr< Connections > available;
+      void operator()( T* connection ) const
+      {
+        std::unique_ptr< T > owner( connection );
+        if( auto queue = available.lock() )
+          queue->push( std::move( owner ) );
+      }
+    };
+    using Lease = std::unique_ptr< T, ReturnConnection >;
+    Lease acquire();
+    void enqueue( Job job );
 
-    const std::string& getDatabaseName() const;
-
-    std::unique_ptr< Common::Util::LockedWaitQueue< std::shared_ptr< Operation > > > m_queue;
-    std::array< std::vector< std::shared_ptr< T > >, IDX_SIZE > m_connections;
-    ConnectionInfo m_connectionInfo;
-    uint8_t m_asyncThreads;
-    uint8_t m_synchThreads;
+    std::shared_ptr< Connections > m_available;
+    std::unique_ptr< Common::Util::LockedWaitQueue< Job > > m_jobs;
+    std::vector< std::thread > m_workers;
+    uint8_t m_syncCount = 0;
   };
-
-}// namespace Sapphire::Db
+}

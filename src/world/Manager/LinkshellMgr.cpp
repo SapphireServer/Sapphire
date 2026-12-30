@@ -34,8 +34,7 @@ bool LinkshellMgr::loadLinkshells()
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
   auto& chatChannelMgr = Common::Service< Manager::ChatChannelMgr >::ref();
 
-  auto query = db.getPreparedStatement( Db::LINKSHELL_SEL_ALL );
-  auto res = db.query( query );
+  auto res = db.query( Db::LINKSHELL_SEL_ALL );
   if( !res )
     return false;
 
@@ -101,8 +100,6 @@ void LinkshellMgr::writeLinkshell( uint64_t lsId )
     return;
   }
 
-  auto query = db.getPreparedStatement( Db::LINKSHELL_UP );
-
   auto& members = ls->getMemberIdList();
   auto& leaders = ls->getLeaderIdList();
   auto& invites = ls->getInviteIdList();
@@ -123,14 +120,13 @@ void LinkshellMgr::writeLinkshell( uint64_t lsId )
   std::vector< uint8_t > inviteBin( inviteVec.size() * 8 );
   memcpy( inviteBin.data(), inviteVec.data(), inviteVec.size() * 8 );
 
-  query->setBinary( 1, memberBin );
-  query->setString( 2, ls->getName() );
-  query->setBinary( 3, leaderBin );
-  query->setBinary( 4, inviteBin );
-  query->setUInt64( 5, ls->getMasterId() );
-  query->setInt64( 6, static_cast< int64_t >( lsId ) );
-  db.execute( query );
-
+  db.execute( Db::LINKSHELL_UP,
+              std::move( memberBin ),
+              ls->getName(),
+              std::move( leaderBin ),
+              std::move( inviteBin ),
+              ls->getMasterId(),
+              static_cast< int64_t >( lsId ) );
 }
 
 LinkshellPtr LinkshellMgr::getLinkshellByName( const std::string& name )
@@ -205,15 +201,7 @@ LinkshellPtr LinkshellMgr::createLinkshell( const std::string& name, Entity::Pla
   memcpy( invVec.data(), invites.data(), sizeof( invites ) );
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_LINKSHELL_INS );
-  stmt->setUInt64( 1, linkshellId );
-  stmt->setUInt64( 2, masterId );
-  stmt->setBinary( 3, memVec );
-  stmt->setString( 4, std::string( name ) );
-  stmt->setBinary( 5, leadVec );
-  stmt->setBinary( 6, invVec );
-
-  db.directExecute( stmt );
+  db.directExecute( Db::ZoneDbStatements::CHARA_LINKSHELL_INS, linkshellId, masterId, memVec, name, leadVec, invVec );
 
   return lsPtr;
 }

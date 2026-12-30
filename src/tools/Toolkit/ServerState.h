@@ -16,10 +16,8 @@
 #include <Exd.h>
 #include <Exh.h>
 
-#include <Database/DbLoader.h>
 #include <Database/ZoneDbConnection.h>
 #include <Database/DbWorkerPool.h>
-#include <Database/PreparedStatement.h>
 
 #include <ZoneEditor.h>
 #include <LgbViewer.h>

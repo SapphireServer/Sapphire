@@ -372,9 +372,7 @@ void ZoneEditor::showBnpcWindow()
 void ZoneEditor::loadBnpcs()
 {
   auto& db = g_charaDb;
-  auto stmt = db.getPreparedStatement( Sapphire::Db::ZoneDbStatements::ZONE_SEL_BNPCS_BY_TERI );
-  stmt->setUInt( 1, m_selectedZoneId );
-  auto res = db.query( stmt );
+  auto res = db.query( Sapphire::Db::ZoneDbStatements::ZONE_SEL_BNPCS_BY_TERI, m_selectedZoneId );
 
   m_bnpcs.clear();
   if( !res )

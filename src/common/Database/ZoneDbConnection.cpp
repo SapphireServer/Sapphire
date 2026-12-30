@@ -1,24 +1,13 @@
 #include "ZoneDbConnection.h"
 
-Sapphire::Db::ZoneDbConnection::ZoneDbConnection( ConnectionInfo& connInfo ) :
-  DbConnection( connInfo )
+void Sapphire::Db::ZoneDbConnection::prepareStatements( Session& session )
 {
-}
-
-Sapphire::Db::ZoneDbConnection::ZoneDbConnection( Common::Util::LockedWaitQueue< std::shared_ptr< Operation > >* q,
-                                                  ConnectionInfo& connInfo ) :
-  DbConnection( q, connInfo )
-{
-}
-
-Sapphire::Db::ZoneDbConnection::~ZoneDbConnection()
-{
-}
-
-void Sapphire::Db::ZoneDbConnection::doPrepareStatements()
-{
-  if( !m_reconnecting )
-    m_stmts.resize( MAX_STATEMENTS );
+  session.statements.resize( MAX_STATEMENTS );
+  auto prepareStatement = [&]( ZoneDbStatements index, const char* sql, ConnectionFlags flags )
+  {
+    if( flags & m_flags )
+      session.statements[ index ] = session.connection->prepareStatement( sql );
+  };
 
   /// CHARA
   prepareStatement( CHARA_SEL,

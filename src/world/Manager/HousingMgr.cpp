@@ -118,8 +118,7 @@ bool HousingMgr::loadEstateInventories()
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::LAND_INV_SEL_ALL );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::LAND_INV_SEL_ALL );
   if( !res )
     return false;
 
@@ -178,8 +177,7 @@ void HousingMgr::initLandCache()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::LAND_SEL_ALL );
-  auto res = db.query( stmt );
+  auto res = db.query( Db::LAND_SEL_ALL );
   if( !res )
     return;
 
@@ -668,22 +666,14 @@ void HousingMgr::createHouse( Sapphire::HousePtr house ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::HOUSING_HOUSE_INS );
   // LandSetId, HouseId, HouseName
-
-  stmt->setUInt( 1, house->getLandSetId() );
-  stmt->setUInt( 2, house->getId() );
-  stmt->setString( 3, house->getHouseName() );
-
-  db.execute( stmt );
+  db.execute( Db::HOUSING_HOUSE_INS, house->getLandSetId(), house->getId(), house->getHouseName() );
 }
 
 void HousingMgr::deleteHouse( Sapphire::HousePtr house ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::HOUSING_HOUSE_DEL );
-  stmt->setUInt( 1, house->getId() );
-  db.execute( stmt );
+  db.execute( Db::HOUSING_HOUSE_DEL, house->getId() );
 }
 
 void HousingMgr::buildPresetEstate( Entity::Player& player, HousingZone& zone, uint8_t plotNum, uint32_t presetCatalogId )

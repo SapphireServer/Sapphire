@@ -312,9 +312,7 @@ void WorldServer::init( int32_t argc, char *argv[ ] )
   logInitStep( "ExdData init + set" );
 
   auto pDb = std::make_shared< Db::DbWorkerPool< Db::ZoneDbConnection > >();
-  Sapphire::Db::DbLoader loader;
-  loader.addDb( *pDb, m_config.global.database );
-  if( !loader.initDbs() )
+  if( !pDb->open( m_config.global.database ) )
   {
     Logger::fatal( "Database not initialized properly!" );
     return;

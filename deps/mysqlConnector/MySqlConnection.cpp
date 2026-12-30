@@ -483,19 +483,17 @@ std::string Mysql::Connection::getError()
 
 std::shared_ptr< Mysql::PreparedStatement > Mysql::Connection::prepareStatement( const std::string& sql )
 {
-  MYSQL_STMT* stmt = mysql_stmt_init( nativeConnection( m_pRawCon ) );
-
+  std::unique_ptr< MYSQL_STMT, decltype( &mysql_stmt_close ) > stmt(
+    mysql_stmt_init( nativeConnection( m_pRawCon ) ), &mysql_stmt_close );
   if( !stmt )
     throw std::runtime_error( "Could not init prepared statement: " + getError() );
 
-  if( mysql_stmt_prepare( stmt, sql.c_str(), static_cast< unsigned long >( sql.size() ) ) )
-  {
-    const auto error = std::string( mysql_stmt_error( stmt ) );
-    mysql_stmt_close( stmt );
-    throw std::runtime_error( "Could not prepare statement: " + sql + "\n" + error );
-  }
+  if( mysql_stmt_prepare( stmt.get(), sql.c_str(), static_cast< unsigned long >( sql.size() ) ) )
+    throw std::runtime_error( "Could not prepare statement: " + std::string( mysql_stmt_error( stmt.get() ) ) );
 
-  return std::make_shared< PreparedStatement >( stmt, shared_from_this() );
+  auto prepared = std::make_shared< PreparedStatement >( stmt.get(), shared_from_this() );
+  stmt.release();
+  return prepared;
 }
 
 uint32_t Mysql::Connection::getErrorNo()
