@@ -104,7 +104,7 @@ void LinkshellMgr::writeLinkshell( uint64_t lsId )
   std::vector< uint8_t > inviteBin( inviteVec.size() * 8 );
   memcpy( inviteBin.data(), inviteVec.data(), inviteVec.size() * 8 );
 
-  db.execute( Db::LINKSHELL_UP,
+  db.asyncExecute( Db::LINKSHELL_UP,
               std::move( memberBin ),
               ls->getName(),
               std::move( leaderBin ),
@@ -185,7 +185,7 @@ LinkshellPtr LinkshellMgr::createLinkshell( const std::string& name, Entity::Pla
   memcpy( invVec.data(), invites.data(), sizeof( invites ) );
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.directExecute( Db::ZoneDbStatements::CHARA_LINKSHELL_INS, linkshellId, masterId, memVec, name, leadVec, invVec );
+  db.execute( Db::ZoneDbStatements::CHARA_LINKSHELL_INS, linkshellId, masterId, memVec, name, leadVec, invVec );
 
   return lsPtr;
 }

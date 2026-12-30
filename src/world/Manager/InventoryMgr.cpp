@@ -114,7 +114,7 @@ void InventoryMgr::removeItemFromHousingContainer( Common::LandIdent ident, uint
 
   auto u64ident = *reinterpret_cast< uint64_t* >( &ident );
 
-  db.directExecute( Db::LAND_INV_DEL, u64ident, containerId, slotId );
+  db.execute( Db::LAND_INV_DEL, u64ident, containerId, slotId );
 }
 
 void InventoryMgr::saveHousingContainerItem( uint64_t ident, uint16_t containerId, uint16_t slotId, uint64_t itemId )
@@ -124,7 +124,7 @@ void InventoryMgr::saveHousingContainerItem( uint64_t ident, uint16_t containerI
   // LandIdent, ContainerId, SlotId, ItemId, ItemId
   // see query, we have to pass itemid in twice
   // the second time is for the ON DUPLICATE KEY UPDATE condition
-  db.directExecute( Db::LAND_INV_UP, ident, containerId, slotId, itemId, itemId );
+  db.execute( Db::LAND_INV_UP, ident, containerId, slotId, itemId, itemId );
 }
 
 void InventoryMgr::updateHousingItemPosition( Inventory::HousingItemPtr item )
@@ -136,7 +136,7 @@ void InventoryMgr::updateHousingItemPosition( Inventory::HousingItemPtr item )
 
   auto rot = item->getRot();
 
-  db.execute( Db::LAND_INV_UP_ITEMPOS,
+  db.asyncExecute( Db::LAND_INV_UP_ITEMPOS,
               item->getUId(),
               pos.x, pos.y, pos.z, rot,
               pos.x, pos.y, pos.z, rot );
@@ -146,11 +146,11 @@ void InventoryMgr::removeHousingItemPosition( Inventory::HousingItem& item )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  db.directExecute( Db::LAND_INV_DEL_ITEMPOS, item.getUId() );
+  db.execute( Db::LAND_INV_DEL_ITEMPOS, item.getUId() );
 }
 
 void InventoryMgr::saveItem( Entity::Player& player, ItemPtr item )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.directExecute( Db::CHARA_ITEMGLOBAL_INS, player.getId(), item->getUId(), item->getId(), item->getStackSize() );
+  db.execute( Db::CHARA_ITEMGLOBAL_INS, player.getId(), item->getUId(), item->getId(), item->getStackSize() );
 }

@@ -43,7 +43,7 @@ void Sapphire::ItemContainer::removeItem( uint16_t slotId, bool removeFromDb )
     if( m_isPersistentStorage && removeFromDb )
     {
       auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-      db.execute( Db::CHARA_ITEMGLOBAL_DELETE, it->second->getUId() );
+      db.asyncExecute( Db::CHARA_ITEMGLOBAL_DELETE, it->second->getUId() );
     }
 
     m_itemMap.erase( it );

@@ -23,8 +23,8 @@ namespace Sapphire::Db
 
     Mysql::Result query( const std::string& sql );
     std::optional< Mysql::Row > queryOne( const std::string& sql );
-    bool directExecute( const std::string& sql );
-    void execute( std::string sql );
+    bool execute( const std::string& sql );
+    void asyncExecute( std::string sql );
 
     // Use only the supplied session for database work. Throw to abort; failures
     // propagate to the caller, or through future::get() for a queued job.
@@ -44,13 +44,13 @@ namespace Sapphire::Db
     }
 
     template< typename... Args >
-    bool directExecute( Statement index, const Args&... args )
+    bool execute( Statement index, const Args&... args )
     {
       return acquire()->execute( index, { args... } );
     }
 
     template< typename... Args >
-    void execute( Statement index, Args... args )
+    void asyncExecute( Statement index, Args... args )
     {
       // The queue owns every argument. Bind only on the worker that runs the command.
       enqueue( [index, values = std::make_tuple( own( std::move( args ) )... )]( T& connection )

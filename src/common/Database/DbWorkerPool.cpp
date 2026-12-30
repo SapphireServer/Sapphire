@@ -131,13 +131,13 @@ namespace Sapphire::Db
   }
 
   template< class T >
-  bool DbWorkerPool< T >::directExecute( const std::string& sql )
+  bool DbWorkerPool< T >::execute( const std::string& sql )
   {
     return acquire()->execute( sql );
   }
 
   template< class T >
-  void DbWorkerPool< T >::execute( std::string sql )
+  void DbWorkerPool< T >::asyncExecute( std::string sql )
   {
     enqueue( [sql = std::move( sql )]( T& db ) { db.execute( sql ); } );
   }

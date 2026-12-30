@@ -87,7 +87,7 @@ bool SapphireApi::createAccount( const std::string& username, const std::string&
   uint32_t accountId = maxId->get< uint32_t >( 1 ) + 1;
 
   // store the account to the db
-  g_charaDb.directExecute( Db::ZoneDbStatements::ACCOUNT_INS, accountId, username, pass,
+  g_charaDb.execute( Db::ZoneDbStatements::ACCOUNT_INS, accountId, username, pass,
                            static_cast< uint32_t >( time( nullptr ) ) );
 
 
@@ -197,20 +197,20 @@ void SapphireApi::deleteCharacter( std::string name, const uint32_t accountId )
 
   auto id = deletePlayer.getCharacterId();
 
-  g_charaDb.execute( "DELETE FROM charainfo WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM characlass WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaglobalitem WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfoblacklist WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfofriendlist WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfolinkshell WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfosearch WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaitemcrystal WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaiteminventory WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaitemgearset WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaquest WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfoachievement WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaitemcurrency WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charamonsternote WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfo WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM characlass WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaglobalitem WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfoblacklist WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfofriendlist WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfolinkshell WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfosearch WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaitemcrystal WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaiteminventory WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaitemgearset WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaquest WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfoachievement WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaitemcurrency WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charamonsternote WHERE CharacterId = " + std::to_string( id ) + ";" );
 }
 
 std::vector< PlayerMinimal > SapphireApi::getCharList( uint32_t accountId )

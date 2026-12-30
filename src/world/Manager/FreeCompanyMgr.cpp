@@ -329,7 +329,7 @@ void FreeCompanyMgr::dbInsertMember( uint64_t fcId, uint64_t characterId, uint8_
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   /*! FreeCompanyId, FcMemberId, HierarchyType, LastLogout */
-  db.directExecute( Db::ZoneDbStatements::FC_MEMBERS_INS, fcId, characterId, hierarchyId, uint32_t{ 0 } );
+  db.execute( Db::ZoneDbStatements::FC_MEMBERS_INS, fcId, characterId, hierarchyId, uint32_t{ 0 } );
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -343,7 +343,7 @@ void FreeCompanyMgr::dbInsertFc( const FreeCompany& fc )
   //ReputationList, CrestId, CreateDate, GrandCompanyID, FcStatus, FcBoard, FcMotto
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
   std::vector< uint8_t > rep( 24 );
-  db.directExecute( Db::ZoneDbStatements::FC_INS,
+  db.execute( Db::ZoneDbStatements::FC_INS,
                     fc.getId(),
                     fc.getMasterId(),
                     fc.getName(),
@@ -375,7 +375,7 @@ void FreeCompanyMgr::dbUpdateFc( const FreeCompany& fc )
   std::vector< uint8_t > activeActionLeftTimeList( 24 );
   std::vector< uint8_t > stockActionList( 120 );
 
-  db.execute( Db::FC_UP,
+  db.asyncExecute( Db::FC_UP,
               fc.getMasterId(),
               fc.getName(),
               fc.getTag(),

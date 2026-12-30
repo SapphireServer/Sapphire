@@ -571,7 +571,7 @@ void Player::writeInventory( InventoryType type )
   if( storage->isMultiStorage() )
     query += " AND storageId = " + std::to_string( static_cast< uint16_t >( type ) );
 
-  db.execute( query );
+  db.asyncExecute( query );
 }
 
 void Player::writeItem( ItemPtr pItem ) const
@@ -579,7 +579,7 @@ void Player::writeItem( ItemPtr pItem ) const
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   // todo: add more fields
-  db.directExecute( Db::CHARA_ITEMGLOBAL_UP,
+  db.execute( Db::CHARA_ITEMGLOBAL_UP,
                     pItem->getStackSize(),
                     pItem->getDurability(),
                     pItem->getStain(),
@@ -597,13 +597,13 @@ void Player::writeCurrencyItem( CurrencyType type )
     "UPDATE charaitemcurrency SET container_{0} = {1} WHERE CharacterId = {2};",
     std::to_string( static_cast< int16_t >( type ) - 1 ), std::to_string( money ), std::to_string( getCharacterId() ) );
 
-  db.execute( query );
+  db.asyncExecute( query );
 }
 
 void Player::deleteItemDb( ItemPtr item ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.directExecute( Db::CHARA_ITEMGLOBAL_DELETE, item->getUId() );
+  db.execute( Db::CHARA_ITEMGLOBAL_DELETE, item->getUId() );
 }
 
 

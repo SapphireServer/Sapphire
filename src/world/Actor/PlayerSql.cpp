@@ -363,7 +363,7 @@ void Player::updateDbChara() const
   std::vector< uint8_t > unlockVec( m_unlocks.size() );
   std::memcpy( unlockVec.data(), m_unlocks.data(), m_unlocks.size() );
 
-  db.execute( Db::CHARA_UP,
+  db.asyncExecute( Db::CHARA_UP,
               getHp(), // 1
               getMp(), // 2
               getTp(), // 3 TP
@@ -419,8 +419,7 @@ void Player::updateDbChara() const
               std::move( unlockVec ), // 53
               m_cfPenaltyUntil, // 54
               m_pose, // 55
-              m_characterId // 56
-  );
+              m_characterId ); // 56
 }
 
 void Player::updateDbClass() const
@@ -434,7 +433,7 @@ void Player::updateDbClass() const
   std::vector< uint8_t > borrowActionVec( borrowAction.size() * 4 );
   std::memcpy( borrowActionVec.data(), borrowAction.data(), borrowAction.size() * 4 );
 
-  db.execute( Db::CHARA_CLASS_UP,
+  db.asyncExecute( Db::CHARA_CLASS_UP,
               getCurrentExp(),
               getLevel(),
               std::move( borrowActionVec ),
@@ -456,7 +455,7 @@ void Player::updateDbMonsterNote()
     std::memcpy( &vector[ 1 ], reinterpret_cast< uint8_t* >( m_huntingLogEntries[ i ].entries ), 40 );
   }
 
-  db.execute( Db::CHARA_MONSTERNOTE_UP,
+  db.asyncExecute( Db::CHARA_MONSTERNOTE_UP,
               std::move( categories[ 0 ] ), // Category_0
               std::move( categories[ 1 ] ),
               std::move( categories[ 2 ] ),
@@ -482,7 +481,7 @@ void Player::updateDbFriendList()
   std::memcpy( friendIds.data(), m_friendList.data(), 1600 );
   std::memcpy( inviteIds.data(), m_friendInviteList.data(), 1600 );
 
-  db.execute( Db::CHARA_FRIENDLIST_UP, std::move( friendIds ), std::move( inviteIds ), m_characterId );
+  db.asyncExecute( Db::CHARA_FRIENDLIST_UP, std::move( friendIds ), std::move( inviteIds ), m_characterId );
 }
 
 
@@ -494,7 +493,7 @@ void Player::updateDbBlacklist()
 
   std::memcpy( blIds.data(), m_blacklist.data(), 1600 );
 
-  db.execute( Db::CHARA_BLACKLIST_UP, std::move( blIds ), m_characterId );
+  db.asyncExecute( Db::CHARA_BLACKLIST_UP, std::move( blIds ), m_characterId );
 }
 
 void Player::updateDbAchievement()
@@ -517,7 +516,7 @@ void Player::updateDbAchievement()
   std::memcpy( progressList.data(), flattenMap.data(), progressList.size() );
   std::memcpy( history.data(), m_achievementData.history.data(), history.size() );
 
-  db.execute( Db::CHARA_ACHIEV_UP, std::move( unlockList ), std::move( progressList ), std::move( history ), m_characterId );
+  db.asyncExecute( Db::CHARA_ACHIEV_UP, std::move( unlockList ), std::move( progressList ), std::move( history ), m_characterId );
 }
 
 
@@ -527,17 +526,17 @@ void Player::insertDbClass( const uint8_t classJobIndex, uint8_t level ) const
   auto& borrowAction = m_borrowActions[ classJobIndex ];
 
   std::vector< uint8_t > borrowActionVec( borrowAction.size() );
-  db.directExecute( Db::CHARA_CLASS_INS, m_characterId, classJobIndex, 0, level, borrowActionVec );
+  db.execute( Db::CHARA_CLASS_INS, m_characterId, classJobIndex, 0, level, borrowActionVec );
 }
 
 void Player::updateDbSearchInfo() const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.execute( Db::CHARA_SEARCHINFO_UP_SELECTCLASS, m_searchSelectClass, m_characterId );
+  db.asyncExecute( Db::CHARA_SEARCHINFO_UP_SELECTCLASS, m_searchSelectClass, m_characterId );
 
-  db.execute( Db::CHARA_SEARCHINFO_UP_SELECTREGION, m_searchSelectRegion, m_characterId );
+  db.asyncExecute( Db::CHARA_SEARCHINFO_UP_SELECTREGION, m_searchSelectRegion, m_characterId );
 
-  db.execute( Db::CHARA_SEARCHINFO_UP_SEARCHCOMMENT, std::string( m_searchMessage ), m_characterId );
+  db.asyncExecute( Db::CHARA_SEARCHINFO_UP_SEARCHCOMMENT, std::string( m_searchMessage ), m_characterId );
 }
 
 void Player::updateDbAllQuests() const
@@ -548,7 +547,7 @@ void Player::updateDbAllQuests() const
     if( m_quests[ i ].getId() == 0 )
       continue;
 
-    db.execute( Db::CHARA_QUEST_UP,
+    db.asyncExecute( Db::CHARA_QUEST_UP,
                 m_quests[ i ].getSeq(),
                 m_quests[ i ].getFlags(),
                 m_quests[ i ].getUI8A(),
@@ -567,19 +566,19 @@ void Player::updateDbAllQuests() const
 void Player::deleteDbQuest( uint16_t questId ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.execute( Db::CHARA_QUEST_DEL, m_characterId, questId );
+  db.asyncExecute( Db::CHARA_QUEST_DEL, m_characterId, questId );
 }
 
 void Player::insertDbQuest( uint16_t questId, uint8_t index, uint8_t seq ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.execute( Db::CHARA_QUEST_INS, m_characterId, index, questId, seq, 0, 0, 0, 0, 0, 0, 0, 0 );
+  db.asyncExecute( Db::CHARA_QUEST_INS, m_characterId, index, questId, seq, 0, 0, 0, 0, 0, 0, 0, 0 );
 }
 
 void Player::insertDbQuest( const World::Quest& quest, uint8_t index ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.execute( Db::CHARA_QUEST_INS,
+  db.asyncExecute( Db::CHARA_QUEST_INS,
               m_characterId,
               index,
               quest.getId(),
@@ -611,7 +610,7 @@ ItemPtr Player::createItem( uint32_t catalogId, uint32_t quantity, bool isHq )
 
   pItem->setStackSize( quantity );
 
-  db.execute( "INSERT INTO charaglobalitem ( CharacterId, itemId, catalogId, stack, flags ) VALUES ( " +
+  db.asyncExecute( "INSERT INTO charaglobalitem ( CharacterId, itemId, catalogId, stack, flags ) VALUES ( " +
                std::to_string( m_characterId ) + ", " +
                std::to_string( pItem->getUId() ) + ", " +
                std::to_string( pItem->getId() ) + ", " +

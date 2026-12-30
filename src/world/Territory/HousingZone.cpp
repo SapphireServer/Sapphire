@@ -45,7 +45,7 @@ bool Sapphire::HousingZone::init()
   {
     if( !db.queryOne( "SELECT * FROM landset WHERE landsetid = " + std::to_string( m_landSetId ) ) )
     {
-      db.directExecute( "INSERT INTO landset ( landsetid ) VALUES ( " + std::to_string( m_landSetId ) + " );" );
+      db.execute( "INSERT INTO landset ( landsetid ) VALUES ( " + std::to_string( m_landSetId ) + " );" );
     }
   }
 

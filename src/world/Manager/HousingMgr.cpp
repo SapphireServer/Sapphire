@@ -662,13 +662,13 @@ void HousingMgr::createHouse( Sapphire::HousePtr house ) const
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   // LandSetId, HouseId, HouseName
-  db.execute( Db::HOUSING_HOUSE_INS, house->getLandSetId(), house->getId(), house->getHouseName() );
+  db.asyncExecute( Db::HOUSING_HOUSE_INS, house->getLandSetId(), house->getId(), house->getHouseName() );
 }
 
 void HousingMgr::deleteHouse( Sapphire::HousePtr house ) const
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.execute( Db::HOUSING_HOUSE_DEL, house->getId() );
+  db.asyncExecute( Db::HOUSING_HOUSE_DEL, house->getId() );
 }
 
 void HousingMgr::buildPresetEstate( Entity::Player& player, HousingZone& zone, uint8_t plotNum, uint32_t presetCatalogId )

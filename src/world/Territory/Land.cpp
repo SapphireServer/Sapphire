@@ -200,7 +200,7 @@ void Sapphire::Land::updateLandDb()
 
   // todo: change to prepared statement
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  db.directExecute( "UPDATE land SET status = " + std::to_string( m_state )
+  db.execute( "UPDATE land SET status = " + std::to_string( m_state )
                      + ", LandPrice = " + std::to_string( getCurrentPrice() )
                      + ", UpdateTime = " + std::to_string( getDevaluationTime() )
                      + ", OwnerId = " + std::to_string( getOwnerId() )

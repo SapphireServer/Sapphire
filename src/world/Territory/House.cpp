@@ -25,7 +25,7 @@ void Sapphire::House::updateHouseDb()
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
   // BuildTime = 1, Aetheryte = 2, Comment = 3, HouseName = 4, Endorsements = 5, HouseId = 6
-  db.execute( Db::HOUSING_HOUSE_UP,
+  db.asyncExecute( Db::HOUSING_HOUSE_UP,
               static_cast< int64_t >( m_buildTime ), // BuildTime
               m_hasAetheryte, // Aetheryte
               m_estateComment, // Comment
