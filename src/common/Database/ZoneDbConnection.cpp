@@ -166,6 +166,12 @@ void Sapphire::Db::ZoneDbConnection::prepareStatements( Session& session )
                     "INSERT INTO charaitemcurrency ( CharacterId, storageId, idx, UPDATE_DATE ) VALUES ( ?, 2000, 2, NOW() );",
                     CONNECTION_BOTH );
 
+  // Main hand, body, hands, legs and feet. The remaining slots default to zero.
+  prepareStatement( CHARA_STARTING_GEAR_INS,
+                    "INSERT INTO charaitemgearset (CharacterId, storageId, container_0, container_3, "
+                    "container_4, container_6, container_7, UPDATE_DATE) VALUES (?, ?, ?, ?, ?, ?, ?, NOW());",
+                    CONNECTION_SYNC );
+
   /// ITEM GLOBAL
   prepareStatement( CHARA_ITEMGLOBAL_INS,
                     "INSERT INTO charaglobalitem ( CharacterId, ItemId, catalogId, stack, UPDATE_DATE ) VALUES ( ?, ?, ?, ?, NOW() );",

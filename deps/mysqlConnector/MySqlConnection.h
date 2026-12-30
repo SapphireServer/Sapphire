@@ -47,6 +47,8 @@ namespace Mysql
     void commitTransaction();
     void rollbackTransaction();
 
+    uint64_t getInsertId() const;
+
     std::string getSchema();
 
     std::string getError();

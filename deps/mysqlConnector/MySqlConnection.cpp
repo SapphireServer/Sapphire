@@ -442,6 +442,11 @@ void Mysql::Connection::rollbackTransaction()
   stmt->execute( "ROLLBACK" );
 }
 
+uint64_t Mysql::Connection::getInsertId() const
+{
+  return mysql_insert_id( nativeConnection( m_pRawCon ) );
+}
+
 std::string Mysql::Connection::escapeString( std::string_view inData )
 {
   if( !m_pRawCon || isClosed() )

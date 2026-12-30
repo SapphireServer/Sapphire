@@ -131,5 +131,21 @@ namespace Sapphire::Db
     enqueue( [sql = std::move( sql )]( T& db ) { db.execute( sql ); } );
   }
 
+  template< class T >
+  void DbWorkerPool< T >::transaction( const TransactionWork& work )
+  {
+    acquire()->transaction( work );
+  }
+
+  template< class T >
+  std::future< void > DbWorkerPool< T >::asyncTransaction( TransactionWork work )
+  {
+    auto task = std::make_shared< std::packaged_task< void( T& ) > >(
+      [work = std::move( work )]( T& db ) { db.transaction( work ); } );
+    auto result = task->get_future();
+    enqueue( [task = std::move( task )]( T& db ) { ( *task )( db ); } );
+    return result;
+  }
+
   template class DbWorkerPool< ZoneDbConnection >;
 }

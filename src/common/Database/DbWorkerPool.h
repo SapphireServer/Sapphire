@@ -3,6 +3,7 @@
 #include "DbConnection.h"
 #include "Util/LockedWaitQueue.h"
 #include <functional>
+#include <future>
 #include <thread>
 #include <tuple>
 
@@ -23,6 +24,11 @@ namespace Sapphire::Db
     std::shared_ptr< Mysql::ResultSet > query( const std::string& sql, bool streaming = false );
     bool directExecute( const std::string& sql );
     void execute( std::string sql );
+
+    // Use only the supplied session for database work. Throw to abort; failures
+    // propagate to the caller, or through future::get() for a queued job.
+    void transaction( const TransactionWork& work );
+    [[nodiscard]] std::future< void > asyncTransaction( TransactionWork work );
 
     template< typename... Args >
     std::shared_ptr< Mysql::PreparedResultSet > query( Statement index, const Args&... args )

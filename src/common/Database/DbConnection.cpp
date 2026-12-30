@@ -58,12 +58,19 @@ namespace Sapphire::Db
     return *statements[ index ];
   }
 
+  bool DbConnection::ensureSession()
+  {
+    // Avoid a ping round trip on the hot path. Recover before sending idle work.
+    if( m_session && std::chrono::steady_clock::now() - m_lastActivity < std::chrono::seconds( 30 ) )
+      return true;
+    return ping();
+  }
+
   template< typename Operation >
   auto DbConnection::run( Operation operation )
   {
     using Result = decltype( operation( *m_session ) );
-    // Avoid a ping round trip on the hot path. Recover before sending idle work.
-    if( ( !m_session || std::chrono::steady_clock::now() - m_lastActivity >= std::chrono::seconds( 30 ) ) && !ping() )
+    if( !ensureSession() )
       return Result{};
 
     try
@@ -80,6 +87,80 @@ namespace Sapphire::Db
       Logger::error( "[DbConnection] {}: {}", m_info.database, error.what() );
       return Result{};
     }
+  }
+
+  void DbConnection::transaction( const TransactionWork& work )
+  {
+    if( !ensureSession() )
+      throw std::runtime_error( "Cannot start transaction: database unavailable" );
+
+    // Never call run() inside the transaction: it can reconnect and converts
+    // exceptions into ordinary return values.
+    auto& connection = *m_session->connection;
+    bool active = false;
+    try
+    {
+      connection.beginTransaction();
+      active = true;
+      Transaction tx( *m_session );
+      work.m_callback( tx );
+      if( tx.m_failed )
+        throw std::runtime_error( "Cannot commit a failed transaction" );
+
+      active = false;
+      connection.commitTransaction();
+      m_lastActivity = std::chrono::steady_clock::now();
+    }
+    catch( ... )
+    {
+      if( active )
+      {
+        try
+        {
+          connection.rollbackTransaction();
+        }
+        catch( const std::runtime_error& )
+        {
+          close();
+        }
+      }
+      else
+      {
+        // A missing COMMIT reply leaves the outcome unknown. Never retry it.
+        close();
+      }
+      throw;
+    }
+  }
+
+  template< typename Operation >
+  auto Transaction::run( Operation operation )
+  {
+    // Even if the callback catches a statement exception it must not commit
+    // earlier writes or continue after a server-side rollback.
+    if( m_failed )
+      throw std::runtime_error( "Transaction already failed" );
+    m_failed = true;
+    auto result = operation();
+    if( !result )
+      throw std::runtime_error( "Unexpected transaction statement result" );
+    m_failed = false;
+    return result;
+  }
+
+  void Transaction::executePrepared( uint32_t index, Mysql::Parameters parameters )
+  {
+    run( [&] { return m_session.statement( index ).execute( parameters ); } );
+  }
+
+  void Transaction::execute( const std::string& sql )
+  {
+    run( [&] { return m_session.connection->createStatement()->execute( sql ); } );
+  }
+
+  std::shared_ptr< Mysql::ResultSet > Transaction::query( const std::string& sql )
+  {
+    return run( [&] { return m_session.connection->createStatement()->executeQuery( sql ); } );
   }
 
   std::string DbConnection::escapeString( std::string_view text )

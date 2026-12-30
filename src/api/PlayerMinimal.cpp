@@ -6,6 +6,7 @@
 #include <Database/DatabaseDef.h>
 
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 
 extern Sapphire::Data::ExdData g_exdData;
 
@@ -178,9 +179,8 @@ uint8_t PlayerMinimal::getClassLevel()
   return static_cast< uint8_t >( m_classMap[ classJobIndex ] );
 }
 
-void PlayerMinimal::saveAsNew()
+void PlayerMinimal::saveAsNew( Db::Transaction& tx )
 {
-
   std::vector< uint8_t > customize( 26 );
   std::vector< uint8_t > howTo( Common::ARRSIZE_HOWTO );
   std::vector< uint8_t > aetherytes( Common::ARRSIZE_AETHERYTES );
@@ -200,7 +200,7 @@ void PlayerMinimal::saveAsNew()
 
   for( uint32_t i = 0; i < m_lookMap.size(); i++ )
   {
-    customize[ i ] = m_lookMap[ i ];
+    customize.at( i ) = m_lookMap[ i ];
   }
 
   uint32_t equipModel[10];
@@ -249,99 +249,28 @@ void PlayerMinimal::saveAsNew()
       break;
 
     default:
-      break;
+      throw std::runtime_error( "Invalid starting class" );
   }
 
-  // CharacterId, ClassIdx, Exp, Lvl, BorrowAction
-  std::vector< uint8_t > borrowActionVec( Common::ARRSIZE_BORROWACTION * 4 );
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_CLASS_INS, m_characterId,
-                           static_cast< int32_t >( g_exdData.getRow< Excel::ClassJob >( m_class )->data().WorkIndex ),
-                           0, 1, borrowActionVec );
-
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_SEARCHINFO_INS, m_characterId );
-
-  // Friend list related
-  std::vector< uint8_t > friendIds( 1600, 0 );
-  std::vector< uint8_t > inviteIds( 1600, 0 );
-
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_FRIENDLIST_INS, m_characterId, friendIds, inviteIds );
-
-  // Blacklist related
-  std::vector< uint8_t > blIds( 1600, 0 );
-
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_BLACKLIST_INS, m_characterId, blIds );
-
-  // Achievement related
-  std::vector< uint8_t > unlock( 2048 / 8, 0 );
-  std::vector< uint8_t > progressData( 8, 0 );
-  std::vector< uint8_t > history( 5 * 4, 0 );
-
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_ACHIEV_INS, m_characterId, unlock, progressData, history );
-
-
-  /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-  /// SET UP INVENTORIES
-  createInvDbContainer( InventoryType::Bag0 );
-  createInvDbContainer( InventoryType::Bag1 );
-  createInvDbContainer( InventoryType::Bag2 );
-  createInvDbContainer( InventoryType::Bag3 );
-
-  createInvDbContainer( InventoryType::ArmoryOff );
-
-  createInvDbContainer( InventoryType::ArmoryHead );
-  createInvDbContainer( InventoryType::ArmoryBody );
-  createInvDbContainer( InventoryType::ArmoryHand );
-  createInvDbContainer( InventoryType::ArmoryWaist );
-  createInvDbContainer( InventoryType::ArmoryLegs );
-  createInvDbContainer( InventoryType::ArmoryFeet );
-
-  createInvDbContainer( InventoryType::ArmoryNeck );
-  createInvDbContainer( InventoryType::ArmoryEar );
-  createInvDbContainer( InventoryType::ArmoryWrist );
-  createInvDbContainer( InventoryType::ArmoryRing );
-  createInvDbContainer( InventoryType::ArmoryMain );
-  createInvDbContainer( InventoryType::ArmorySoulCrystal );
-
-  createCurrencyDbContainer();
-  createInvDbContainer( InventoryType::Crystal );
-
-  // CharacterId, Category_0 .. Category_11 (one blob per ARRSIZE_MONSTERNOTE category)
-  static_assert( Common::ARRSIZE_MONSTERNOTE == 12, "CHARA_MONSTERNOTE_INS binds one blob per category" );
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_MONSTERNOTE_INS, m_characterId,
-                           monsterNote, monsterNote, monsterNote, monsterNote,
-                           monsterNote, monsterNote, monsterNote, monsterNote,
-                           monsterNote, monsterNote, monsterNote, monsterNote );
-
-  ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-  /// SETUP EQUIPMENT / STARTING GEAR
   auto classJobInfo = g_exdData.getRow< Excel::ClassJob >( m_class );
-  uint32_t weaponId = classJobInfo->data().InitWeapon[ 0 ];
-  uint64_t uniqueId = getNextUId64();
+  auto raceInfo = g_exdData.getRow< Excel::Race >( customize[ CharaLook::Race ] );
+  const auto gender = customize[ CharaLook::Gender ];
+  if( !classJobInfo || !raceInfo || gender > 1 )
+    throw std::runtime_error( "Missing character creation data" );
 
-  uint8_t race = customize[ CharaLook::Race ];
-  uint8_t gender = customize[ CharaLook::Gender ];
-
-  auto raceInfo = g_exdData.getRow< Excel::Race >( race );
-
-  uint32_t body;
-  uint32_t hands;
-  uint32_t legs;
-  uint32_t feet;
-  uint64_t bodyUid = getNextUId64();
-  uint64_t handsUid = getNextUId64();
-  uint64_t legsUid = getNextUId64();
-  uint64_t feetUid = getNextUId64();
-
-  body = raceInfo->data().Body[ gender ];
-  hands = raceInfo->data().Hand[ gender ];
-  legs = raceInfo->data().Leg[ gender ];
-  feet = raceInfo->data().Foot[ gender ];
+  const auto weaponId = classJobInfo->data().InitWeapon[ 0 ];
+  const auto body = raceInfo->data().Body[ gender ];
+  const auto hands = raceInfo->data().Hand[ gender ];
+  const auto legs = raceInfo->data().Leg[ gender ];
+  const auto feet = raceInfo->data().Foot[ gender ];
 
   auto mainWeaponInfo = g_exdData.getRow< Excel::Item >( weaponId );
   auto bodyInfo = g_exdData.getRow< Excel::Item >( body );
   auto handsInfo = g_exdData.getRow< Excel::Item >( hands );
   auto legsInfo = g_exdData.getRow< Excel::Item >( legs );
   auto feetInfo = g_exdData.getRow< Excel::Item >( feet );
+  if( !mainWeaponInfo || !bodyInfo || !handsInfo || !legsInfo || !feetInfo )
+    throw std::runtime_error( "Missing starter equipment data" );
 
   uint64_t modelMainWeapon = mainWeaponInfo->data().ModelId;
 
@@ -350,83 +279,52 @@ void PlayerMinimal::saveAsNew()
   equipModel[ GearModelSlot::ModelLegs ] = static_cast< uint32_t >( legsInfo->data().ModelId );
   equipModel[ GearModelSlot::ModelFeet ] = static_cast< uint32_t >( feetInfo->data().ModelId );
 
-  insertDbGlobalItem( weaponId, uniqueId );
-  insertDbGlobalItem( body, bodyUid );
-  insertDbGlobalItem( hands, handsUid );
-  insertDbGlobalItem( legs, legsUid );
-  insertDbGlobalItem( feet, feetUid );
-
-
-  g_charaDb.execute( "INSERT INTO charaitemgearset (storageId, CharacterId, "
-                     "container_" + std::to_string( GearSetSlot::MainHand ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Body ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Hands ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Legs ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Feet ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Neck ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Ear ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Wrist ) + ", "
-                     "container_" + std::to_string( GearSetSlot::Ring1 ) + ", UPDATE_DATE ) "
-                     "VALUES ( " +
-                     std::to_string( InventoryType::GearSet0 ) + ", " +
-                     std::to_string( m_characterId ) + ", " +
-                     std::to_string( uniqueId ) + ", " +
-                     std::to_string( bodyUid ) + ", " +
-                     std::to_string( handsUid ) + ", " +
-                     std::to_string( legsUid ) + ", " +
-                     std::to_string( feetUid ) + ", " +
-                     std::to_string( 0 ) + ", " +
-                     std::to_string( 0 ) + ", " +
-                     std::to_string( 0 ) + ", " +
-                     std::to_string( 0 ) + ", NOW());" );
-
-  //        "(AccountId, CharacterId, EntityId, Name, Hp, Mp, "
-  //        "Customize, Voice, IsNewGame, TerritoryType, PosX, PosY, PosZ, PosR, ModelEquip, "
-  //        "IsNewAdventurer, GuardianDeity, Birthday, BirthMonth, Class, Status, FirstClass, "
-  //        "HomePoint, StartTown, Discovery, HowTo, QuestCompleteFlags, Unlocks, QuestTracking, "
-  //        "Aetheryte, GMRank, UPDATE_DATE )
-
-
-
   memcpy( modelEquip.data(), equipModel, modelEquip.size() );
-  g_charaDb.directExecute( Db::ZoneDbStatements::CHARA_INS,
-                           m_accountId, m_characterId, m_id,
-                           std::string( m_name ), 100, 100,
-                           customize, m_voice, 1, startZone,
-                           static_cast< double >( x ), static_cast< double >( y ),
-                           static_cast< double >( z ), static_cast< double >( o ),
-                           modelEquip,
-                           1, m_guardianDeity, m_birthDay, m_birthMonth, m_class, 1, m_class,
-                           homePoint, startTown,
-                           discovery, howTo, questComplete, unlocks, questTracking8, aetherytes,
-                           m_gmRank, mountGuide, orchestrion, modelMainWeapon );
+  tx.execute( Db::CHARA_INS, m_accountId, m_characterId, m_id, m_name, 100, 100,
+              customize, m_voice, 1, startZone, x, y, z, o, modelEquip,
+              1, m_guardianDeity, m_birthDay, m_birthMonth, m_class, 1, m_class,
+              homePoint, startTown, discovery, howTo, questComplete, unlocks, questTracking8,
+              aetherytes, m_gmRank, mountGuide, orchestrion, modelMainWeapon );
 
-}
+  using Bytes = std::vector< uint8_t >;
+  tx.execute( Db::CHARA_CLASS_INS, m_characterId, classJobInfo->data().WorkIndex,
+              0, 1, Bytes( Common::ARRSIZE_BORROWACTION * 4 ) );
+  tx.execute( Db::CHARA_SEARCHINFO_INS, m_characterId );
 
-void PlayerMinimal::insertDbGlobalItem( uint32_t itemId, uint64_t uniqueId ) const
-{
-  // stack of 1
-  g_charaDb.directExecute( Db::CHARA_ITEMGLOBAL_INS, m_characterId, static_cast< int64_t >( uniqueId ), itemId, 1 );
-}
+  const Bytes emptyList( 1600 );
+  tx.execute( Db::CHARA_FRIENDLIST_INS, m_characterId, emptyList, emptyList );
+  tx.execute( Db::CHARA_BLACKLIST_INS, m_characterId, emptyList );
+  tx.execute( Db::CHARA_ACHIEV_INS, m_characterId, Bytes( 2048 / 8 ), Bytes( 8 ), Bytes( 5 * 4 ) );
 
-void PlayerMinimal::createInvDbContainer( uint16_t slot ) const
-{
-  g_charaDb.directExecute( Db::CHARA_ITEMINV_INS, m_characterId, slot );
-}
+  for( auto slot : { InventoryType::Bag0, InventoryType::Bag1, InventoryType::Bag2, InventoryType::Bag3,
+                     InventoryType::ArmoryOff, InventoryType::ArmoryHead, InventoryType::ArmoryBody,
+                     InventoryType::ArmoryHand, InventoryType::ArmoryWaist, InventoryType::ArmoryLegs,
+                     InventoryType::ArmoryFeet, InventoryType::ArmoryNeck, InventoryType::ArmoryEar,
+                     InventoryType::ArmoryWrist, InventoryType::ArmoryRing, InventoryType::ArmoryMain,
+                     InventoryType::ArmorySoulCrystal, InventoryType::Crystal } )
+    tx.execute( Db::CHARA_ITEMINV_INS, m_characterId, slot );
+  tx.execute( Db::CHARA_CURRENCYINV_INS, m_characterId );
 
-void PlayerMinimal::createCurrencyDbContainer() const
-{
-  g_charaDb.directExecute( Db::CHARA_CURRENCYINV_INS, m_characterId );
-}
+  static_assert( Common::ARRSIZE_MONSTERNOTE == 12, "CHARA_MONSTERNOTE_INS binds one blob per category" );
+  tx.execute( Db::CHARA_MONSTERNOTE_INS, m_characterId,
+              monsterNote, monsterNote, monsterNote, monsterNote,
+              monsterNote, monsterNote, monsterNote, monsterNote,
+              monsterNote, monsterNote, monsterNote, monsterNote );
 
-uint64_t PlayerMinimal::getNextUId64() const
-{
-  g_charaDb.directExecute( std::string( "INSERT INTO uniqueiddata( IdName ) VALUES( 'NOT_SET' );" ) );
-  auto res = g_charaDb.query( "SELECT LAST_INSERT_ID();" );
+  auto addItem = [&]( uint32_t itemId )
+  {
+    tx.execute( "INSERT INTO uniqueiddata (IdName) VALUES ('NOT_SET')" );
+    const auto uid = tx.lastInsertId();
+    tx.execute( Db::CHARA_ITEMGLOBAL_INS, m_characterId, uid, itemId, 1 );
+    return uid;
+  };
 
-  if( !res || !res->next() )
-    return 0;
-
-  return res->getUInt64( 1 );
+  const auto weaponUid = addItem( weaponId );
+  const auto bodyUid = addItem( body );
+  const auto handsUid = addItem( hands );
+  const auto legsUid = addItem( legs );
+  const auto feetUid = addItem( feet );
+  tx.execute( Db::CHARA_STARTING_GEAR_INS, m_characterId, InventoryType::GearSet0,
+              weaponUid, bodyUid, handsUid, legsUid, feetUid );
 }
 }

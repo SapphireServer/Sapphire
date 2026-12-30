@@ -4,13 +4,21 @@
 #include "PlayerMinimal.h"
 #include <time.h>
 
+#include <algorithm>
 #include <sstream>
+#include <stdexcept>
 
 #include <nlohmann/json.hpp>
 
 #include <Database/DatabaseDef.h>
 
 using namespace Sapphire::Api;
+
+namespace
+{
+  constexpr uint32_t FirstEntityId = 0x00200001;
+  constexpr uint64_t FirstCharacterId = 0x0040000001000001;
+}
 
 bool SapphireApi::login( const std::string& username, const std::string& pass, std::string& sId )
 {
@@ -98,8 +106,6 @@ int SapphireApi::createCharacter( const uint32_t accountId, const std::string& n
   Api::PlayerMinimal newPlayer;
 
   newPlayer.setAccountId( accountId );
-  newPlayer.setId( getNextEntityId() );
-  newPlayer.setCharacterId( getNextCharaId() );
   newPlayer.setName( name.c_str() );
 
   auto json = nlohmann::json::parse( infoJson );
@@ -159,7 +165,19 @@ int SapphireApi::createCharacter( const uint32_t accountId, const std::string& n
   newPlayer.setTribe( tmpVector2.at( 5 ) );
   newPlayer.setGmRank( gmRank );
 
-  newPlayer.saveAsNew();
+  g_charaDb.transaction( [&]( Db::Transaction& tx )
+  {
+    // Lock the high end of the character primary key before choosing the next IDs.
+    auto last = tx.query( "SELECT CharacterId FROM charainfo ORDER BY CharacterId DESC LIMIT 1 FOR UPDATE" );
+    newPlayer.setCharacterId( last->next() ? std::max( FirstCharacterId, last->getUInt64( 1 ) + 1 ) : FirstCharacterId );
+
+    auto entity = tx.query( "SELECT COALESCE(MAX(EntityId), 0) FROM charainfo" );
+    if( !entity->next() )
+      throw std::runtime_error( "Failed to allocate character entity ID" );
+    newPlayer.setId( std::max( FirstEntityId, entity->getUInt( 1 ) + 1 ) );
+
+    newPlayer.saveAsNew( tx );
+  } );
 
   return newPlayer.getAccountId();
 }
@@ -231,34 +249,14 @@ bool SapphireApi::checkNameTaken( std::string_view name )
 
 uint32_t SapphireApi::getNextEntityId()
 {
-  uint32_t charId = 0;
-
-  auto pQR = g_charaDb.query( "SELECT MAX(EntityId) FROM charainfo" );
-
-  if( !pQR || !pQR->next() )
-    return 0x00200001;
-
-  charId = pQR->getUInt( 1 ) + 1;
-  if( charId < 0x00200001 )
-    return 0x00200001;
-
-  return charId;
+  auto result = g_charaDb.query( "SELECT MAX(EntityId) FROM charainfo" );
+  return result && result->next() ? std::max( FirstEntityId, result->getUInt( 1 ) + 1 ) : FirstEntityId;
 }
 
 uint64_t SapphireApi::getNextCharaId()
 {
-  uint64_t contentId = 0;
-
-  auto pQR = g_charaDb.query( "SELECT MAX(CharacterId) FROM charainfo" );
-
-  if( !pQR || !pQR->next() )
-    return 0x0040000001000001;
-
-  contentId = pQR->getUInt64( 1 ) + 1;
-  if( contentId < 0x0040000001000001 )
-    return 0x0040000001000001;
-
-  return contentId;
+  auto result = g_charaDb.query( "SELECT MAX(CharacterId) FROM charainfo" );
+  return result && result->next() ? std::max( FirstCharacterId, result->getUInt64( 1 ) + 1 ) : FirstCharacterId;
 }
 
 int SapphireApi::checkSession( const std::string& sId )

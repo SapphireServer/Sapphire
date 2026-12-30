@@ -134,6 +134,7 @@ namespace Sapphire::Db
     CHARA_SEL_BY_ACCOUNT_ID,
     CHARA_SEL_BY_NAME,
 
+    CHARA_STARTING_GEAR_INS,
     MAX_STATEMENTS
   };
 
