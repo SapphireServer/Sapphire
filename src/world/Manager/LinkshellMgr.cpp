@@ -34,48 +34,31 @@ bool LinkshellMgr::loadLinkshells()
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
   auto& chatChannelMgr = Common::Service< Manager::ChatChannelMgr >::ref();
 
-  auto query = db.getPreparedStatement( Db::LINKSHELL_SEL_ALL );
-  auto res = db.query( query );
-  if( !res )
-    return false;
-
-  while( res->next() )
+  for( auto row : db.query( Db::LINKSHELL_SEL_ALL ) )
   {
-    uint64_t linkshellId = res->getUInt64( 1 );
-    uint64_t masterId = res->getUInt64( 2 );
-    std::string name = res->getString( 4 );
+    uint64_t linkshellId = row.get< uint64_t >( 1 );
+    uint64_t masterId = row.get< uint64_t >( 2 );
+    std::string name = row.get< std::string >( 4 );
 
-    auto func = []( std::set< uint64_t >& outList, std::vector< char >& inData )
+    // the blob is a packed list of uint64 ids, the view is not guaranteed to be aligned
+    auto func = []( std::set< uint64_t >& outList, Mysql::ByteView inData )
     {
-      if( !inData.empty() )
+      for( size_t offset = 0; offset + sizeof( uint64_t ) <= inData.size(); offset += sizeof( uint64_t ) )
       {
-        size_t entryCount = inData.size() / 8;
-        std::vector< uint64_t > list( entryCount );
-
-        for( uint64_t i = 0; i < entryCount; ++i )
-        {
-          auto val = *reinterpret_cast< const uint64_t* >( &inData[ i * 8 ] );
-          list[ i ] = val;
-        }
-
-        outList.insert( list.begin(), list.end() );
+        uint64_t val;
+        std::memcpy( &val, inData.data() + offset, sizeof( val ) );
+        outList.insert( val );
       }
     };
 
     std::set< uint64_t > members;
-    std::vector< char > membersBin;
-    membersBin = res->getBlobVector( 3 );
-    func( members, membersBin );
+    func( members, row.blob( 3 ) );
 
     std::set< uint64_t > leaders;
-    std::vector< char > leadersBin;
-    leadersBin = res->getBlobVector( 5 );
-    func( leaders, leadersBin );
+    func( leaders, row.blob( 5 ) );
 
     std::set< uint64_t > invites;
-    std::vector< char > invitesBin;
-    invitesBin = res->getBlobVector( 6 );
-    func( invites, invitesBin );
+    func( invites, row.blob( 6 ) );
 
     auto chatChannelId = chatChannelMgr.createChatChannel( Common::ChatChannelType::LinkshellChat );
 
@@ -101,8 +84,6 @@ void LinkshellMgr::writeLinkshell( uint64_t lsId )
     return;
   }
 
-  auto query = db.getPreparedStatement( Db::LINKSHELL_UP );
-
   auto& members = ls->getMemberIdList();
   auto& leaders = ls->getLeaderIdList();
   auto& invites = ls->getInviteIdList();
@@ -123,14 +104,13 @@ void LinkshellMgr::writeLinkshell( uint64_t lsId )
   std::vector< uint8_t > inviteBin( inviteVec.size() * 8 );
   memcpy( inviteBin.data(), inviteVec.data(), inviteVec.size() * 8 );
 
-  query->setBinary( 1, memberBin );
-  query->setString( 2, ls->getName() );
-  query->setBinary( 3, leaderBin );
-  query->setBinary( 4, inviteBin );
-  query->setUInt64( 5, ls->getMasterId() );
-  query->setInt64( 6, static_cast< int64_t >( lsId ) );
-  db.execute( query );
-
+  db.asyncExecute( Db::LINKSHELL_UP,
+              std::move( memberBin ),
+              ls->getName(),
+              std::move( leaderBin ),
+              std::move( inviteBin ),
+              ls->getMasterId(),
+              static_cast< int64_t >( lsId ) );
 }
 
 LinkshellPtr LinkshellMgr::getLinkshellByName( const std::string& name )
@@ -205,15 +185,7 @@ LinkshellPtr LinkshellMgr::createLinkshell( const std::string& name, Entity::Pla
   memcpy( invVec.data(), invites.data(), sizeof( invites ) );
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_LINKSHELL_INS );
-  stmt->setUInt64( 1, linkshellId );
-  stmt->setUInt64( 2, masterId );
-  stmt->setBinary( 3, memVec );
-  stmt->setString( 4, std::string( name ) );
-  stmt->setBinary( 5, leadVec );
-  stmt->setBinary( 6, invVec );
-
-  db.directExecute( stmt );
+  db.execute( Db::ZoneDbStatements::CHARA_LINKSHELL_INS, linkshellId, masterId, memVec, name, leadVec, invVec );
 
   return lsPtr;
 }

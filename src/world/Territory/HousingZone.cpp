@@ -43,10 +43,9 @@ bool Sapphire::HousingZone::init()
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
   {
-    auto res = db.query( "SELECT * FROM landset WHERE landsetid = " + std::to_string( m_landSetId ) );
-    if( !res || !res->next() )
+    if( !db.queryOne( "SELECT * FROM landset WHERE landsetid = " + std::to_string( m_landSetId ) ) )
     {
-      db.directExecute( "INSERT INTO landset ( landsetid ) VALUES ( " + std::to_string( m_landSetId ) + " );" );
+      db.execute( "INSERT INTO landset ( landsetid ) VALUES ( " + std::to_string( m_landSetId ) + " );" );
     }
   }
 

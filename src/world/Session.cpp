@@ -3,6 +3,7 @@
 #include <Util/Util.h>
 #include <Network/PacketContainer.h>
 #include <Logging/Logger.h>
+#include <MySqlResult.h>
 #include <Service.h>
 
 #include "Network/GameConnection.h"
@@ -238,7 +239,7 @@ void Sapphire::World::Session::processInQueue()
   m_pZoneConnection->processInQueue();
 }
 
-void Sapphire::World::Session::update()
+void Sapphire::World::Session::update() try
 {
   if( m_isReplaying )
     processReplay();
@@ -256,6 +257,10 @@ void Sapphire::World::Session::update()
 
   processOutQueue();
   processChatQueues();
+}
+catch( const Mysql::Error& error )
+{
+  Logger::error( "Database operation failed for session {}: {}", getId(), error.what() );
 }
 
 Sapphire::Entity::PlayerPtr Sapphire::World::Session::getPlayer() const

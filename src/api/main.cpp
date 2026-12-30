@@ -13,10 +13,8 @@
 #include <Exd/ExdData.h>
 #include <Crypt/base64.h>
 
-#include <Database/DbLoader.h>
 #include <Database/ZoneDbConnection.h>
 #include <Database/DbWorkerPool.h>
-#include <Database/PreparedStatement.h>
 #include <Util/Util.h>
 
 //Added for the default_resource example
@@ -130,10 +128,7 @@ bool loadSettings( int32_t argc, char* argv[] )
     return false;
   }
 
-  Sapphire::Db::DbLoader loader;
-
-  loader.addDb( g_charaDb, m_config.global.database );
-  if( !loader.initDbs() )
+  if( !g_charaDb.open( m_config.global.database ) )
     return false;
 
   server.config.port = m_config.network.listenPort;

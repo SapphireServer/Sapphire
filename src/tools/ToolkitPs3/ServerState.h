@@ -15,10 +15,8 @@
 #include <datReaderPs3/Exd.h>
 #include <datReaderPs3/Exh.h>
 
-#include <Database/DbLoader.h>
 #include <Database/ZoneDbConnection.h>
 #include <Database/DbWorkerPool.h>
-#include <Database/PreparedStatement.h>
 
 #include <ZoneEditor.h>
 #include <LgbViewer.h>
@@ -103,6 +101,7 @@ namespace Client
     char m_mysqlDatabaseBuffer[ 256 ];
     int m_mysqlPortBuffer;
     bool m_mysqlConnected = false;
+    bool m_mysqlTestPassed = false;
 
     // Navigation mesh configuration
     std::string m_navMeshPath{ "./navmesh" };

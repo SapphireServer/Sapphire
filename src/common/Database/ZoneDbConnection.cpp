@@ -1,24 +1,23 @@
 #include "ZoneDbConnection.h"
 
-Sapphire::Db::ZoneDbConnection::ZoneDbConnection( ConnectionInfo& connInfo ) :
-  DbConnection( connInfo )
+void Sapphire::Db::ZoneDbConnection::prepareStatements( Session& session )
 {
-}
-
-Sapphire::Db::ZoneDbConnection::ZoneDbConnection( Common::Util::LockedWaitQueue< std::shared_ptr< Operation > >* q,
-                                                  ConnectionInfo& connInfo ) :
-  DbConnection( q, connInfo )
-{
-}
-
-Sapphire::Db::ZoneDbConnection::~ZoneDbConnection()
-{
-}
-
-void Sapphire::Db::ZoneDbConnection::doPrepareStatements()
-{
-  if( !m_reconnecting )
-    m_stmts.resize( MAX_STATEMENTS );
+  session.statements.resize( MAX_STATEMENTS );
+  auto prepareStatement = [&]( ZoneDbStatements index, const char* sql, ConnectionFlags flags )
+  {
+    if( !( flags & m_flags ) )
+      return;
+    if( session.statements[ index ] )
+      throw Mysql::Error( "Duplicate prepared statement " + std::to_string( index ) );
+    try
+    {
+      session.statements[ index ] = session.connection->prepareStatement( sql );
+    }
+    catch( const Mysql::Error& error )
+    {
+      throw Mysql::Error( "Statement " + std::to_string( index ), error );
+    }
+  };
 
   /// CHARA
   prepareStatement( CHARA_SEL,
@@ -176,6 +175,12 @@ void Sapphire::Db::ZoneDbConnection::doPrepareStatements()
   prepareStatement( CHARA_CURRENCYINV_INS,
                     "INSERT INTO charaitemcurrency ( CharacterId, storageId, idx, UPDATE_DATE ) VALUES ( ?, 2000, 2, NOW() );",
                     CONNECTION_BOTH );
+
+  // Main hand, body, hands, legs and feet. The remaining slots default to zero.
+  prepareStatement( CHARA_STARTING_GEAR_INS,
+                    "INSERT INTO charaitemgearset (CharacterId, storageId, container_0, container_3, "
+                    "container_4, container_6, container_7, UPDATE_DATE) VALUES (?, ?, ?, ?, ?, ?, ?, NOW());",
+                    CONNECTION_SYNC );
 
   /// ITEM GLOBAL
   prepareStatement( CHARA_ITEMGLOBAL_INS,
@@ -417,7 +422,7 @@ void Sapphire::Db::ZoneDbConnection::doPrepareStatements()
                     "WHERE FcMemberId = ?;",
                     CONNECTION_BOTH );
 
-  prepareStatement( FC_DEL,
+  prepareStatement( FC_MEMBERS_DEL,
                     "DELETE FROM fcmember WHERE FcMemberId = ?;",
                     CONNECTION_BOTH );
 

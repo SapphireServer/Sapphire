@@ -50,8 +50,8 @@ private:
 
   // Threading components
   std::thread m_serverThread;
-  std::atomic< bool > m_serverRunning{ false };
-  std::atomic< bool > m_shouldStopServer{ false };
+  enum class ServerStatus { Stopped, Starting, Running, Stopping };
+  std::atomic< ServerStatus > m_status{ ServerStatus::Stopped };
 
   // Pause/reload controls
   std::atomic< bool > m_paused{ false };

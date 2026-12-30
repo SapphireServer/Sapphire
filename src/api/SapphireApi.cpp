@@ -4,7 +4,9 @@
 #include "PlayerMinimal.h"
 #include <time.h>
 
+#include <algorithm>
 #include <sstream>
+#include <stdexcept>
 
 #include <nlohmann/json.hpp>
 
@@ -12,20 +14,22 @@
 
 using namespace Sapphire::Api;
 
+namespace
+{
+  constexpr uint32_t FirstEntityId = 0x00200001;
+  constexpr uint64_t FirstCharacterId = 0x0040000001000001;
+}
+
 bool SapphireApi::login( const std::string& username, const std::string& pass, std::string& sId )
 {
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME_PASS );
-  stmt->setString( 1, username );
-  stmt->setString( 2, pass );
-
   // check if a user with that name / password exists
-  auto pQR = g_charaDb.query( stmt );
+  auto account = g_charaDb.queryOne( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME_PASS, username, pass );
   // found?
-  if( !pQR || !pQR->next() )
+  if( !account )
     return false;
 
   // user found, proceed
-  uint32_t accountId = pQR->getUInt( 1 );
+  uint32_t accountId = account->get< uint32_t >( 1 );
 
   // session id string generation
   srand( ( uint32_t ) time( NULL ) + 42 );
@@ -72,30 +76,19 @@ bool SapphireApi::insertSession( const uint32_t accountId, std::string& sId )
 bool SapphireApi::createAccount( const std::string& username, const std::string& pass, std::string& sId )
 {
   // get account from login name
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME );
-  stmt->setString( 1, username );
-
-  auto pQR = g_charaDb.query( stmt );
-  // found?
-  if( pQR && pQR->next() )
+  if( g_charaDb.queryOne( Db::ZoneDbStatements::ACCOUNT_SEL_BY_NAME, username ) )
     return false;
 
   // we are clear and can create a new account
   // get the next free account id
-  auto stmtMaxId = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_SEL_MAX_ID );
-  pQR = g_charaDb.query( stmtMaxId );
-  if( !pQR || !pQR->next() )
+  auto maxId = g_charaDb.queryOne( Db::ZoneDbStatements::ACCOUNT_SEL_MAX_ID );
+  if( !maxId )
     return false;
-  uint32_t accountId = pQR->getUInt( 1 ) + 1;
-
-  auto stmtInsert = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::ACCOUNT_INS );
-  stmtInsert->setUInt( 1, accountId );
-  stmtInsert->setString( 2, username );
-  stmtInsert->setString( 3, pass );
-  stmtInsert->setUInt( 4, static_cast< uint32_t >( time( nullptr ) ) );
+  uint32_t accountId = maxId->get< uint32_t >( 1 ) + 1;
 
   // store the account to the db
-  g_charaDb.directExecute( stmtInsert );
+  g_charaDb.execute( Db::ZoneDbStatements::ACCOUNT_INS, accountId, username, pass,
+                           static_cast< uint32_t >( time( nullptr ) ) );
 
 
   if( !login( username, pass, sId ) )
@@ -111,8 +104,6 @@ int SapphireApi::createCharacter( const uint32_t accountId, const std::string& n
   Api::PlayerMinimal newPlayer;
 
   newPlayer.setAccountId( accountId );
-  newPlayer.setId( getNextEntityId() );
-  newPlayer.setCharacterId( getNextCharaId() );
   newPlayer.setName( name.c_str() );
 
   auto json = nlohmann::json::parse( infoJson );
@@ -172,7 +163,19 @@ int SapphireApi::createCharacter( const uint32_t accountId, const std::string& n
   newPlayer.setTribe( tmpVector2.at( 5 ) );
   newPlayer.setGmRank( gmRank );
 
-  newPlayer.saveAsNew();
+  g_charaDb.transaction( [&]( Db::Transaction& tx )
+  {
+    // Lock the high end of the character primary key before choosing the next IDs.
+    auto last = tx.queryOne( "SELECT CharacterId FROM charainfo ORDER BY CharacterId DESC LIMIT 1 FOR UPDATE" );
+    newPlayer.setCharacterId( last ? std::max( FirstCharacterId, last->get< uint64_t >( 1 ) + 1 ) : FirstCharacterId );
+
+    auto entity = tx.queryOne( "SELECT COALESCE(MAX(EntityId), 0) FROM charainfo" );
+    if( !entity )
+      throw std::runtime_error( "Failed to allocate character entity ID" );
+    newPlayer.setId( std::max( FirstEntityId, entity->get< uint32_t >( 1 ) + 1 ) );
+
+    newPlayer.saveAsNew( tx );
+  } );
 
   return newPlayer.getAccountId();
 }
@@ -194,20 +197,20 @@ void SapphireApi::deleteCharacter( std::string name, const uint32_t accountId )
 
   auto id = deletePlayer.getCharacterId();
 
-  g_charaDb.execute( "DELETE FROM charainfo WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM characlass WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaglobalitem WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfoblacklist WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfofriendlist WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfolinkshell WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfosearch WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaitemcrystal WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaiteminventory WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaitemgearset WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaquest WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charainfoachievement WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charaitemcurrency WHERE CharacterId = " + std::to_string( id ) + ";" );
-  g_charaDb.execute( "DELETE FROM charamonsternote WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfo WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM characlass WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaglobalitem WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfoblacklist WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfofriendlist WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfolinkshell WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfosearch WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaitemcrystal WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaiteminventory WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaitemgearset WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaquest WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charainfoachievement WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charaitemcurrency WHERE CharacterId = " + std::to_string( id ) + ";" );
+  g_charaDb.asyncExecute( "DELETE FROM charamonsternote WHERE CharacterId = " + std::to_string( id ) + ";" );
 }
 
 std::vector< PlayerMinimal > SapphireApi::getCharList( uint32_t accountId )
@@ -215,20 +218,11 @@ std::vector< PlayerMinimal > SapphireApi::getCharList( uint32_t accountId )
 
   std::vector< Api::PlayerMinimal > charList;
 
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_BY_ACCOUNT_ID );
-  stmt->setUInt( 1, accountId );
-
-  auto pQR = g_charaDb.query( stmt );
-  if( !pQR )
-    return charList;
-
-  while( pQR->next() )
+  for( auto row : g_charaDb.query( Db::ZoneDbStatements::CHARA_SEL_BY_ACCOUNT_ID, accountId ) )
   {
     Api::PlayerMinimal player;
 
-    auto charId = pQR->getUInt64( 1 );
-
-    player.load( charId );
+    player.load( row.get< uint64_t >( 1 ) );
 
     charList.push_back( player );
   }
@@ -237,47 +231,19 @@ std::vector< PlayerMinimal > SapphireApi::getCharList( uint32_t accountId )
 
 bool SapphireApi::checkNameTaken( std::string_view name )
 {
-  auto stmt = g_charaDb.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_BY_NAME );
-  stmt->setString( 1, std::string( name ) );
-
-  auto pQR = g_charaDb.query( stmt );
-
-  if( !pQR || !pQR->next() )
-    return false;
-  else
-    return true;
+  return g_charaDb.queryOne( Db::ZoneDbStatements::CHARA_SEL_BY_NAME, std::string( name ) ).has_value();
 }
 
 uint32_t SapphireApi::getNextEntityId()
 {
-  uint32_t charId = 0;
-
-  auto pQR = g_charaDb.query( "SELECT MAX(EntityId) FROM charainfo" );
-
-  if( !pQR || !pQR->next() )
-    return 0x00200001;
-
-  charId = pQR->getUInt( 1 ) + 1;
-  if( charId < 0x00200001 )
-    return 0x00200001;
-
-  return charId;
+  auto result = g_charaDb.queryOne( "SELECT MAX(EntityId) FROM charainfo" );
+  return result ? std::max( FirstEntityId, result->get< uint32_t >( 1 ) + 1 ) : FirstEntityId;
 }
 
 uint64_t SapphireApi::getNextCharaId()
 {
-  uint64_t contentId = 0;
-
-  auto pQR = g_charaDb.query( "SELECT MAX(CharacterId) FROM charainfo" );
-
-  if( !pQR || !pQR->next() )
-    return 0x0040000001000001;
-
-  contentId = pQR->getUInt64( 1 ) + 1;
-  if( contentId < 0x0040000001000001 )
-    return 0x0040000001000001;
-
-  return contentId;
+  auto result = g_charaDb.queryOne( "SELECT MAX(CharacterId) FROM charainfo" );
+  return result ? std::max( FirstCharacterId, result->get< uint64_t >( 1 ) + 1 ) : FirstCharacterId;
 }
 
 int SapphireApi::checkSession( const std::string& sId )

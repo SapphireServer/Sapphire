@@ -32,9 +32,8 @@ bool DbManager::execute( const std::string& sql )
 {
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    bool result = stmt->execute( sql );
-    return result;
+    m_pConnection->execute( sql );
+    return true;
   }
   catch( std::runtime_error& e )
   {
@@ -50,14 +49,13 @@ void DbManager::setForceMode( bool mode )
 
 bool DbManager::connect()
 {
-  std::shared_ptr< Mysql::MySqlBase > base( new Mysql::MySqlBase() );
   Mysql::OptionMap options;
-  options[ Mysql::Option::OptReconnect ] = "1";
+  options[ Mysql::Option::OptReconnect ] = "0";
   options[ Mysql::Option::SetCharsetName ] = "utf8";
 
   try
   {
-    m_pConnection = base->connect( m_host, m_user, m_password, options, m_port );
+    m_pConnection = std::make_unique< Mysql::Connection >( m_host, m_user, m_password, options, m_port );
   }
   catch( std::runtime_error& e )
   {
@@ -102,10 +100,10 @@ Mode DbManager::getMode() const
   return m_mode;
 }
 
-bool DbManager::performAction()
+bool DbManager::performAction() try
 {
   bool result = false;
-  execute( " SET autocommit = 0 " );
+  m_pConnection->setAutoCommit( false );
 
   if( m_mode != Mode::MIGRATE )
   {
@@ -143,6 +141,11 @@ bool DbManager::performAction()
 
   return result;
 }
+catch( const Mysql::Error& error )
+{
+  m_lastError = error.what();
+  return false;
+}
 
 bool DbManager::modeInit()
 {
@@ -160,14 +163,12 @@ bool DbManager::modeInit()
     dbCreated = true;
     try
     {
-      auto stmt = m_pConnection->createStatement();
-      auto resultSet = stmt->executeQuery( query );
+      auto row = m_pConnection->queryOne( query );
 
-      if( !resultSet || !resultSet->next() )
+      if( !row )
         return false;
 
-      auto count = resultSet->getUInt( 1 );
-      if( count )
+      if( row->get< uint32_t >( 1 ) )
       {
         m_lastError = "Database " + m_database + " still contains tables. <Liquidate> it first!";
         return false;
@@ -293,15 +294,11 @@ bool DbManager::modeLiquidate()
                       "AND table_schema = '" + m_database + "';";
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    auto resultSet = stmt->executeQuery( query );
-    if( !resultSet )
-      return false;
-
-    while( resultSet->next() )
+    for( auto row : m_pConnection->query( query ) )
     {
-      Logger::info( "DROP TABLE `{}`;", resultSet->getString( 1 ) );
-      if( !execute( "DROP TABLE `" + resultSet->getString( 1 ) + "`;" ) )
+      auto table = row.get< std::string >( 1 );
+      Logger::info( "DROP TABLE `{}`;", table );
+      if( !execute( "DROP TABLE `" + table + "`;" ) )
         return false;
     }
   }
@@ -340,15 +337,8 @@ bool DbManager::modeCheck()
 
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    auto resultSet = stmt->executeQuery( query );
-    if( !resultSet )
-      return false;
-
-    while( resultSet->next() )
-    {
-      appliedMigrations.emplace_back( resultSet->getString( 1 ) );
-    }
+    for( auto row : m_pConnection->query( query ) )
+      appliedMigrations.emplace_back( row.text( 1 ) );
   }
   catch( std::runtime_error& e )
   {
@@ -395,15 +385,8 @@ bool DbManager::modeMigrate()
 
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    auto resultSet = stmt->executeQuery( query );
-    if( !resultSet )
-      return false;
-
-    while( resultSet->next() )
-    {
-      appliedMigrations.emplace_back( resultSet->getString( 1 ) );
-    }
+    for( auto row : m_pConnection->query( query ) )
+      appliedMigrations.emplace_back( row.text( 1 ) );
   }
   catch( std::runtime_error& e )
   {
@@ -457,8 +440,7 @@ bool DbManager::modeMigrate()
 
         try
         {
-          auto stmt = m_pConnection->createStatement();
-          stmt->executeQuery( token );
+          m_pConnection->execute( token );
         }
         catch( std::runtime_error& e )
         {

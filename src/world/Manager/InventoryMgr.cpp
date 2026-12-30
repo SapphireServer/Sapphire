@@ -112,82 +112,45 @@ void InventoryMgr::removeItemFromHousingContainer( Common::LandIdent ident, uint
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::LAND_INV_DEL );
-
   auto u64ident = *reinterpret_cast< uint64_t* >( &ident );
 
-  stmt->setUInt64( 1, u64ident );
-  stmt->setUInt( 2, containerId );
-  stmt->setUInt( 3, slotId );
-
-  db.directExecute( stmt );
+  db.execute( Db::LAND_INV_DEL, u64ident, containerId, slotId );
 }
 
 void InventoryMgr::saveHousingContainerItem( uint64_t ident, uint16_t containerId, uint16_t slotId, uint64_t itemId )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::LAND_INV_UP );
   // LandIdent, ContainerId, SlotId, ItemId, ItemId
-
-  stmt->setUInt64( 1, ident );
-  stmt->setUInt( 2, containerId );
-  stmt->setUInt( 3, slotId );
-  stmt->setUInt64( 4, itemId );
-
   // see query, we have to pass itemid in twice
   // the second time is for the ON DUPLICATE KEY UPDATE condition
-  stmt->setUInt64( 5, itemId );
-
-  db.directExecute( stmt );
+  db.execute( Db::LAND_INV_UP, ident, containerId, slotId, itemId, itemId );
 }
 
 void InventoryMgr::updateHousingItemPosition( Inventory::HousingItemPtr item )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::LAND_INV_UP_ITEMPOS );
   // ItemId, PosX, PosY, PosZ, Rotation, PosX, PosY, PosZ, Rotation
-
   auto pos = item->getPos();
 
   auto rot = item->getRot();
 
-  stmt->setUInt64( 1, item->getUId() );
-
-  stmt->setDouble( 2, pos.x );
-  stmt->setDouble( 3, pos.y );
-  stmt->setDouble( 4, pos.z );
-  stmt->setDouble( 5, rot );
-
-  stmt->setDouble( 6, pos.x );
-  stmt->setDouble( 7, pos.y );
-  stmt->setDouble( 8, pos.z );
-  stmt->setDouble( 9, rot );
-
-  db.execute( stmt );
+  db.asyncExecute( Db::LAND_INV_UP_ITEMPOS,
+              item->getUId(),
+              pos.x, pos.y, pos.z, rot,
+              pos.x, pos.y, pos.z, rot );
 }
 
 void InventoryMgr::removeHousingItemPosition( Inventory::HousingItem& item )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto stmt = db.getPreparedStatement( Db::LAND_INV_DEL_ITEMPOS );
-
-  stmt->setUInt64( 1, item.getUId() );
-
-  db.directExecute( stmt );
+  db.execute( Db::LAND_INV_DEL_ITEMPOS, item.getUId() );
 }
 
 void InventoryMgr::saveItem( Entity::Player& player, ItemPtr item )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::CHARA_ITEMGLOBAL_INS );
-
-  stmt->setUInt( 1, player.getId() );
-  stmt->setUInt64( 2, item->getUId() );
-  stmt->setUInt( 3, item->getId() );
-  stmt->setUInt( 4, item->getStackSize() );
-
-  db.directExecute( stmt );
+  db.execute( Db::CHARA_ITEMGLOBAL_INS, player.getId(), item->getUId(), item->getId(), item->getStackSize() );
 }

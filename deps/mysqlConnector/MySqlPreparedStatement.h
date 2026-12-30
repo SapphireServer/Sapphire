@@ -1,84 +1,57 @@
 #pragma once
 
-#include <memory>
-
-#include "MySqlStatement.h"
+#include "MySqlResult.h"
 #include "MySqlTypes.h"
+#include <initializer_list>
+#include <string_view>
+#include <type_traits>
+#include <variant>
+#include <vector>
 
 namespace Mysql
 {
-  class Connection;
-  class ParamBind;
-  class ResultBind;
-
-  class PreparedStatement : public Statement
+  // Text and binary data are borrowed only for the duration of execution.
+  class Parameter
   {
-  protected:
-    NativeStatementHandle m_pStmt{};
-    std::shared_ptr< Connection > m_pConnection;
-    std::unique_ptr< ParamBind > m_pParamBind;
-    uint32_t m_paramCount;
-
-    int32_t resultSetConcurrency;
-    int32_t resultSetType;
-
-    std::shared_ptr< ResultBind > m_pResultBind;
-
-    unsigned int warningsCount;
-
-    virtual void doQuery();
-    virtual void closeIntern();
-
-    bool sendLongDataBeforeParamBind();
-
   public:
-    PreparedStatement( NativeStatementHandle pStmt, std::shared_ptr< Connection > pConn );
-    virtual ~PreparedStatement();
+    using Bytes = std::vector< uint8_t >;
 
-    std::shared_ptr< Connection > getConnection() override;
+    Parameter( std::nullptr_t ) : m_value( nullptr ) {}
+    Parameter( const Bytes& bytes ) : m_value( &bytes ) {}
+    Parameter( std::string_view text ) : m_value( text ) {}
+    Parameter( const std::string& text ) : Parameter( std::string_view( text ) ) {}
+    Parameter( const char* text ) : Parameter( std::string_view( text ) ) {}
+    Parameter( double number ) : m_value( number ) {}
 
-    uint32_t errNo() override;
+    template< typename T, std::enable_if_t< std::is_integral_v< T >, int > = 0 >
+    Parameter( T number ) : m_value( static_cast< std::conditional_t< std::is_signed_v< T >, int64_t, uint64_t > >( number ) ) {}
 
-    uint32_t getWarningCount() override;
-
-    uint64_t getUpdateCount() override;
-
-    void clearParameters();
-
-    bool execute();
-    bool execute( const std::string& sql ) override;
-
-    std::shared_ptr< ResultSet > executeQuery();
-    std::shared_ptr< ResultSet > executeQuery( const std::string& sql, bool streaming = false ) override;
-
-    bool getMoreResults();
-
-    void setBlob( uint32_t parameterIndex, std::istream* blob );
-
-    void setBoolean( uint32_t parameterIndex, bool value );
-
-    void setBigInt( uint32_t parameterIndex, const std::string& value );
-
-    void setDateTime( uint32_t parameterIndex, const std::string& value );
-
-    void setDouble( uint32_t parameterIndex, double value );
-
-    void setInt( uint32_t parameterIndex, int32_t value );
-
-    void setUInt( uint32_t parameterIndex, uint32_t value );
-
-    void setInt64( uint32_t parameterIndex, int64_t value );
-
-    void setUInt64( uint32_t parameterIndex, uint64_t value );
-
-    void setNull( uint32_t parameterIndex, int sqlType );
-
-    void setString( uint32_t parameterIndex, const std::string& value );
+    template< typename T, std::enable_if_t< std::is_enum_v< T >, int > = 0 >
+    Parameter( T value ) : Parameter( static_cast< std::underlying_type_t< T > >( value ) ) {}
 
   private:
-    friend class PreparedResultSet;
-
-    PreparedStatement( const PreparedStatement& );
-    void operator=( PreparedStatement& );
+    friend class PreparedStatement;
+    std::variant< std::nullptr_t, int64_t, uint64_t, double, std::string_view, const Bytes* > m_value;
   };
-}// namespace Mysql
+
+  using Parameters = std::initializer_list< Parameter >;
+
+  class PreparedStatement
+  {
+  public:
+    PreparedStatement( NativeStatementHandle stmt, NativeConnectionHandle connection );
+    ~PreparedStatement();
+
+    uint64_t execute( Parameters parameters = {} );
+    Result query( Parameters parameters = {} );
+    std::optional< Row > queryOne( Parameters parameters = {} );
+
+  private:
+    struct Bindings;
+    NativeConnectionHandle m_connection;
+    NativeStatementHandle m_pStmt;
+    std::unique_ptr< Bindings > m_bindings;
+
+    void run( Parameters parameters );
+  };
+}

@@ -23,6 +23,7 @@ int main( int32_t argc, char* argv[] )
   Common::Service< WorldServer >::set( pServer );
 
   pServer->init( argc, argv );
+  const bool started = pServer->isRunning();
 
   while( pServer->isRunning() )
   {
@@ -31,5 +32,5 @@ int main( int32_t argc, char* argv[] )
   }
 
   pServer->shutdown();
-  return 0;
+  return started ? 0 : 1;
 }

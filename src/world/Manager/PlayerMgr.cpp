@@ -16,7 +16,6 @@
 
 #include <Database/ZoneDbConnection.h>
 #include <Database/DbWorkerPool.h>
-#include <Database/PreparedStatement.h>
 
 #include <Network/CommonActorControl.h>
 #include <Network/Util/PacketUtil.h>
@@ -116,14 +115,12 @@ std::string PlayerMgr::getPlayerNameFromDb( uint64_t characterId, bool forceDbLo
   }
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto res = db.query( "SELECT name FROM charainfo WHERE characterid = " + std::to_string( characterId ) );
+  auto row = db.queryOne( "SELECT name FROM charainfo WHERE characterid = " + std::to_string( characterId ) );
 
-  if( !res || !res->next() )
+  if( !row )
     return "Obtaining Signature";
 
-  std::string playerName = res->getString( 1 );
-
-  return playerName;
+  return row->get< std::string >( 1 );
 }
 
 Sapphire::Entity::PlayerPtr PlayerMgr::addPlayer( uint64_t characterId )
@@ -143,13 +140,11 @@ Sapphire::Entity::PlayerPtr PlayerMgr::addPlayer( uint64_t characterId )
 Sapphire::Entity::PlayerPtr PlayerMgr::loadPlayer( uint32_t entityId )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto res = db.query( "SELECT CharacterId FROM charainfo WHERE EntityId = " + std::to_string( entityId ) );
-  if( !res || !res->next() )
+  auto row = db.queryOne( "SELECT CharacterId FROM charainfo WHERE EntityId = " + std::to_string( entityId ) );
+  if( !row )
     return nullptr;
 
-  uint64_t characterId = res->getUInt64( 1 );
-
-  return addPlayer( characterId );
+  return addPlayer( row->get< uint64_t >( 1 ) );
 }
 
 Sapphire::Entity::PlayerPtr PlayerMgr::loadPlayer( uint64_t characterId )
@@ -160,30 +155,20 @@ Sapphire::Entity::PlayerPtr PlayerMgr::loadPlayer( uint64_t characterId )
 Sapphire::Entity::PlayerPtr PlayerMgr::loadPlayer( const std::string& playerName )
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto stmt = db.getPreparedStatement( Db::ZoneDbStatements::CHARA_SEL_BY_NAME );
-  stmt->setString( 1, playerName );
-
-  auto res = db.query( stmt );
-  if( !res || !res->next() )
+  auto row = db.queryOne( Db::ZoneDbStatements::CHARA_SEL_BY_NAME, playerName );
+  if( !row )
     return nullptr;
 
-  uint64_t characterId = res->getUInt64( 1 );
-  res.reset();
-
-  return addPlayer( characterId );
+  return addPlayer( row->get< uint64_t >( 1 ) );
 }
 
 bool PlayerMgr::loadPlayers()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto res = db.query( "SELECT CharacterId FROM charainfo" );
-  if( !res )
-    return false;
-
   // no players or failed
-  while( res->next() )
+  for( auto row : db.query( "SELECT CharacterId FROM charainfo" ) )
   {
-    uint64_t characterId = res->getUInt64( 1 );
+    uint64_t characterId = row.get< uint64_t >( 1 );
     if( !addPlayer( characterId ) )
       return false;
   }

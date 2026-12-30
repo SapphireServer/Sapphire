@@ -222,19 +222,10 @@ bool OldMon::connectToDatabase()
   try
   {
     m_dbConnection = std::make_shared< Sapphire::Db::DbConnection >( m_dbConnectionInfo );
-    uint32_t result = m_dbConnection->open();
-
-    if( result == 0 )
-    {
-      m_dbConnectionOpen = true;
-      return true;
-    }
-    else
-    {
-      m_dbConnectionOpen = false;
+    m_dbConnectionOpen = m_dbConnection->open();
+    if( !m_dbConnectionOpen )
       m_dbConnection.reset();
-      return false;
-    }
+    return m_dbConnectionOpen;
   } catch( const std::exception& e )
   {
     printf( "Database connection failed: %s\n", e.what() );
@@ -342,9 +333,7 @@ void OldMon::showDbConfigDialog()
     try
     {
       auto testConnection = std::make_shared< Sapphire::Db::DbConnection >( testInfo );
-      uint32_t result = testConnection->open();
-
-      if( result == 0 )
+      if( testConnection->open() )
       {
         testConnection->close();
         ImGui::OpenPopup( "Connection Success" );
@@ -464,17 +453,11 @@ void OldMon::loadVersions()
   {
     auto res = m_dbConnection->query( "SELECT * FROM versions" );
 
-    if( !res )
-    {
-      printf( "Failed to query versions table\n" );
-      return;
-    }
-
     m_versions.clear();
-    while( res->next() )
+    for( auto row : res )
     {
-      uint32_t id = static_cast< uint32_t >( res->getUInt64( 1 ) );
-      std::string name = res->getString( 2 );
+      uint32_t id = row.get< uint32_t >( 1 );
+      std::string name = row.get< std::string >( 2 );
 
       Version v{ id, name };
       m_versions.push_back( v );
@@ -488,19 +471,21 @@ void OldMon::loadVersions()
 void OldMon::loadCaptures( uint32_t versionId )
 {
   std::string query = fmt::format( "SELECT * FROM captures WHERE version_id = {};", versionId );
-  auto res = m_dbConnection->query( query );
-  if( !res )
-    return;
-
-  while( res->next() )
+  try
   {
-    uint32_t id = static_cast< uint32_t >( res->getUInt64( 1 ) );
-    uint32_t versionId = static_cast< uint32_t >( res->getUInt64( 2 ) );
-    std::string name = res->getString( 3 );
-    std::string desc = res->getString( 4 );
+    for( auto row : m_dbConnection->query( query ) )
+    {
+      uint32_t id = row.get< uint32_t >( 1 );
+      uint32_t versionId = row.get< uint32_t >( 2 );
+      std::string name = row.get< std::string >( 3 );
+      std::string desc = row.get< std::string >( 4 );
 
-    Capture c{ id, versionId, name, desc };
-    m_captures.push_back( c );
+      Capture c{ id, versionId, name, desc };
+      m_captures.push_back( c );
+    }
+  } catch( const std::exception& e )
+  {
+    printf( "Error loading captures: %s\n", e.what() );
   }
 }
 
@@ -511,48 +496,48 @@ void OldMon::loadCapture( uint32_t captureId )
     return;
 
   std::string query = fmt::format( "SELECT * FROM packet_set WHERE capture_id = {} ORDER BY id ASC;", captureId );
-  auto res = m_dbConnection->query( query );
-  if( !res )
-    return;
-
-  while( res->next() )
+  try
   {
-    PacketSet set;
-    set.id = static_cast< uint32_t >( res->getUInt64( 1 ) );
-    set.captureId = static_cast< uint32_t >( res->getUInt64( 2 ) );
-    set.direction = static_cast< uint32_t >( res->getUInt64( 3 ) );
-    memcpy( set.headerData, res->getBlobVector( 4 ).data(), 40 );
-    set.portSrc = static_cast< uint16_t >( res->getUInt64( 5 ) );
-    set.portDst = static_cast< uint16_t >( res->getUInt64( 6 ) );
-
-    capture->packetSets.push_back( set );
-  }
-
-  for( auto& set : capture->packetSets )
-  {
-    std::string query = fmt::format( "SELECT * FROM packet WHERE packet_set_id = {} ORDER BY id ASC;", set.id );
-    auto res = m_dbConnection->query( query );
-    if( !res )
-      continue;
-
-    Packet pack;
-    while( res->next() )
+    for( auto row : m_dbConnection->query( query ) )
     {
-      pack.id = static_cast< uint32_t >( res->getUInt64( 1 ) );
-      pack.captureId = static_cast< uint32_t >( res->getUInt64( 2 ) );
-      auto packetData = res->getBlobVector( 3 );
-      pack.data.resize( packetData.size() );
-      memcpy( pack.data.data(), packetData.data(), packetData.size() );
-      pack.comment = res->getString( 4 );
-      pack.packetSetId = res->getUInt64( 5 );
-      pack.packetType = static_cast< uint32_t >( res->getUInt64( 6 ) );
-      pack.packetAdditional = static_cast< uint32_t >( res->getUInt64( 7 ) );
-      pack.isForSelf = static_cast< uint32_t >( res->getUInt64( 8 ) );
-      pack.packetSize = static_cast< uint32_t >( res->getUInt64( 9 ) );
-      pack.packetTimeStamp = static_cast< uint32_t >( res->getUInt64( 10 ) );
-      pack.packetCategory = static_cast< uint32_t >( res->getUInt64( 11 ) );
-      set.packets.push_back( pack );
+      PacketSet set;
+      set.id = row.get< uint32_t >( 1 );
+      set.captureId = row.get< uint32_t >( 2 );
+      set.direction = row.get< uint32_t >( 3 );
+      row.readBlob( 4, set.headerData );
+      set.portSrc = row.get< uint16_t >( 5 );
+      set.portDst = row.get< uint16_t >( 6 );
+
+      capture->packetSets.push_back( set );
     }
+
+    for( auto& set : capture->packetSets )
+    {
+      std::string query = fmt::format( "SELECT * FROM packet WHERE packet_set_id = {} ORDER BY id ASC;", set.id );
+
+      Packet pack;
+      for( auto row : m_dbConnection->query( query ) )
+      {
+        pack.id = row.get< uint32_t >( 1 );
+        pack.captureId = row.get< uint32_t >( 2 );
+        auto packetData = row.blob( 3 );
+        pack.data.assign( packetData.begin(), packetData.end() );
+        pack.comment = row.get< std::string >( 4 );
+        pack.packetSetId = row.get< uint64_t >( 5 );
+        pack.packetType = row.get< uint32_t >( 6 );
+        pack.packetAdditional = row.get< uint32_t >( 7 );
+        pack.isForSelf = row.get< uint32_t >( 8 );
+        pack.packetSize = row.get< uint32_t >( 9 );
+        pack.packetTimeStamp = row.get< uint32_t >( 10 );
+        pack.packetCategory = row.get< uint32_t >( 11 );
+        set.packets.push_back( pack );
+      }
+    }
+  } catch( const std::exception& e )
+  {
+    printf( "Error loading capture %u: %s\n", captureId, e.what() );
+    // drop the partial load so the next selection retries instead of showing incomplete data
+    capture->packetSets.clear();
   }
 }
 

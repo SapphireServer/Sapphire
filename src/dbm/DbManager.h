@@ -64,7 +64,7 @@ private:
   std::string m_user;
   std::string m_password;
   uint16_t m_port;
-  std::shared_ptr< Mysql::Connection > m_pConnection;
+  std::unique_ptr< Mysql::Connection > m_pConnection;
   std::string m_lastError;
   Mode m_mode;
   std::string m_iFile;

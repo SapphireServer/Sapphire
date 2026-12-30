@@ -222,6 +222,12 @@ void Engine::Application::mainLoop()
     render( dt );
 
   }
+  // States retain the application context. Pop them before tearing down the window.
+  while( !m_context->pStateStack->empty() )
+  {
+    m_context->pStateStack->top()->unload();
+    m_context->pStateStack->pop();
+  }
   onDeInit();
   exitApplication();
 }

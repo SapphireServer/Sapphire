@@ -104,7 +104,6 @@ bool ServerState::initGameData()
 
 bool ServerState::initMySQLConnection()
 {
-  Sapphire::Db::DbLoader loader;
   Sapphire::Db::ConnectionInfo database;
 
   database.host = m_mysqlHost;
@@ -115,8 +114,7 @@ bool ServerState::initMySQLConnection()
   database.asyncThreads = 2;
   database.syncThreads = 2;
 
-  loader.addDb( g_charaDb, database );
-  if( !loader.initDbs() )
+  if( !g_charaDb.open( database ) )
     return false;
 
   m_mysqlConnected = true;
@@ -470,37 +468,20 @@ void ServerState::showSettingsDialog()
             // Connection test and status
             if (ImGui::Button("Test Connection"))
             {
-                // Store current values
-                std::string tempHost = m_mysqlHost;
-                std::string tempUser = m_mysqlUser;
-                std::string tempPassword = m_mysqlPassword;
-                std::string tempDatabase = m_mysqlDatabase;
-                int tempPort = m_mysqlPort;
-
-                // Apply test values
-                m_mysqlHost = std::string(m_mysqlHostBuffer);
-                m_mysqlUser = std::string(m_mysqlUserBuffer);
-                m_mysqlPassword = std::string(m_mysqlPasswordBuffer);
-                m_mysqlDatabase = std::string(m_mysqlDatabaseBuffer);
-                m_mysqlPort = m_mysqlPortBuffer;
-
-                bool testResult = initMySQLConnection();
-
-                // Restore original values
-                m_mysqlHost = tempHost;
-                m_mysqlUser = tempUser;
-                m_mysqlPassword = tempPassword;
-                m_mysqlDatabase = tempDatabase;
-                m_mysqlPort = tempPort;
-
-                // Show result
+                Sapphire::Db::ConnectionInfo probe{};
+                probe.host = m_mysqlHostBuffer;
+                probe.user = m_mysqlUserBuffer;
+                probe.password = m_mysqlPasswordBuffer;
+                probe.database = m_mysqlDatabaseBuffer;
+                probe.port = static_cast< uint16_t >( m_mysqlPortBuffer );
+                m_mysqlTestPassed = Sapphire::Db::ZoneDbConnection( probe ).open();
                 ImGui::OpenPopup("Connection Test Result");
             }
 
             // Connection test popup
             if (ImGui::BeginPopupModal("Connection Test Result", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             {
-                if (m_mysqlConnected)
+                if (m_mysqlTestPassed)
                 {
                     ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f), "✓ Connection successful!");
                 }

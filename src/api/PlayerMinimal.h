@@ -5,6 +5,11 @@
 #include <string>
 #include <string.h> // c string functions
 
+namespace Sapphire::Db
+{
+  class Transaction;
+}
+
 namespace Sapphire::Api
 {
 
@@ -21,7 +26,7 @@ namespace Sapphire::Api
     // load player from db, by id
     void load( uint64_t charId );
 
-    void saveAsNew();
+    void saveAsNew( Db::Transaction& tx );
 
     std::string getInfoJson();
 
@@ -157,13 +162,7 @@ namespace Sapphire::Api
       m_gmInvis = invis;
     }
 
-    void createInvDbContainer( uint16_t slot ) const;
-
-    void createCurrencyDbContainer() const;
-
     uint32_t m_modelEquip[10];
-
-    uint64_t getNextUId64() const;
 
   private:
     uint32_t m_accountId;
@@ -194,8 +193,6 @@ namespace Sapphire::Api
     bool m_gmInvis;
 
     char m_name[34];
-
-    void insertDbGlobalItem( uint32_t itemId, uint64_t uniqueId ) const;
   };
 
 }
