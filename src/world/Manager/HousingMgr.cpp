@@ -118,21 +118,17 @@ bool HousingMgr::loadEstateInventories()
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto res = db.query( Db::LAND_INV_SEL_ALL );
-  if( !res )
-    return false;
-
   uint32_t itemCount = 0;
-  while( res->next() )
+  for( auto row : db.query( Db::LAND_INV_SEL_ALL ) )
   {
     //uint64_t uId, uint32_t catalogId, uint64_t model1, uint64_t model2, bool isHq
-    auto ident = res->getUInt64( "LandIdent" );
-    auto containerId = res->getUInt16( "ContainerId" );
-    auto itemId = res->getUInt64( "ItemId" );
-    auto slot = res->getUInt16( "SlotId" );
-    auto catalogId = res->getUInt( "catalogId" );
-    auto stain = res->getUInt8( "stain" );
-    auto characterId = res->getUInt64( "CharacterId" );
+    auto ident = row.get< uint64_t >( "LandIdent" );
+    auto containerId = row.get< uint16_t >( "ContainerId" );
+    auto itemId = row.get< uint64_t >( "ItemId" );
+    auto slot = row.get< uint16_t >( "SlotId" );
+    auto catalogId = row.get< uint32_t >( "catalogId" );
+    auto stain = row.get< uint8_t >( "stain" );
+    auto characterId = row.get< uint64_t >( "CharacterId" );
 
     auto item = Inventory::make_HousingItem( itemId, catalogId );
     item->setStain( stain );
@@ -143,12 +139,12 @@ bool HousingMgr::loadEstateInventories()
     if( isPlacedItemsInventory( static_cast< Common::InventoryType >( containerId ) ) )
     {
       item->setPos( {
-        res->getFloat( "PosX" ),
-        res->getFloat( "PosY" ),
-        res->getFloat( "PosZ" )
+        row.get< float >( "PosX" ),
+        row.get< float >( "PosY" ),
+        row.get< float >( "PosZ" )
       } );
 
-      item->setRot( res->getFloat( "Rotation" ) );
+      item->setRot( row.get< float >( "Rotation" ) );
     }
 
     ContainerIdToContainerMap& estateInv = m_estateInventories[ ident ];
@@ -177,34 +173,30 @@ void HousingMgr::initLandCache()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
 
-  auto res = db.query( Db::LAND_SEL_ALL );
-  if( !res )
-    return;
-
-  while( res->next() )
+  for( auto row : db.query( Db::LAND_SEL_ALL ) )
   {
     LandCacheEntry entry;
 
     // land stuff
-    entry.m_landSetId = res->getUInt64( "LandSetId" );
-    entry.m_landId = static_cast< uint16_t >( res->getUInt( "LandId" ) );
+    entry.m_landSetId = row.get< uint64_t >( "LandSetId" );
+    entry.m_landId = static_cast< uint16_t >( row.get< uint32_t >( "LandId" ) );
 
-    entry.m_type = static_cast< Common::LandType >( res->getUInt( "Type" ) );
-    entry.m_size = static_cast< Common::HouseSize >( res->getUInt8( "Size" ) );
-    entry.m_status = static_cast< Common::HouseStatus >( res->getUInt8( "Status" ) );
-    entry.m_currentPrice = res->getUInt64( "LandPrice" );
-    entry.m_updateTime = res->getUInt64( "UpdateTime" );
-    entry.m_ownerId = res->getUInt64( "OwnerId" );
+    entry.m_type = static_cast< Common::LandType >( row.get< uint32_t >( "Type" ) );
+    entry.m_size = static_cast< Common::HouseSize >( row.get< uint8_t >( "Size" ) );
+    entry.m_status = static_cast< Common::HouseStatus >( row.get< uint8_t >( "Status" ) );
+    entry.m_currentPrice = row.get< uint64_t >( "LandPrice" );
+    entry.m_updateTime = row.get< uint64_t >( "UpdateTime" );
+    entry.m_ownerId = row.get< uint64_t >( "OwnerId" );
 
-    entry.m_houseId = res->getUInt64( "HouseId" );
+    entry.m_houseId = row.get< uint64_t >( "HouseId" );
 
     // house stuff
-    entry.m_estateWelcome = res->getString( "Welcome" );
-    entry.m_estateComment = res->getString( "Comment" );
-    entry.m_estateName = res->getString( "HouseName" );
-    entry.m_buildTime = res->getUInt64( "BuildTime" );
-    entry.m_endorsements = res->getUInt64( "Endorsements" );
-    entry.m_hasAetheryte = res->getBoolean( "Aetheryte" );
+    entry.m_estateWelcome = row.get< std::string >( "Welcome" );
+    entry.m_estateComment = row.get< std::string >( "Comment" );
+    entry.m_estateName = row.get< std::string >( "HouseName" );
+    entry.m_buildTime = row.get< uint64_t >( "BuildTime" );
+    entry.m_endorsements = row.get< uint64_t >( "Endorsements" );
+    entry.m_hasAetheryte = row.get< bool >( "Aetheryte" );
 
     m_landCache[ entry.m_landSetId ].push_back( entry );
 
@@ -278,12 +270,12 @@ void HousingMgr::initLandCache()
 uint64_t HousingMgr::getNextHouseId()
 {
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto pQR = db.query( "SELECT MAX( HouseId ) FROM house" );
+  auto pQR = db.queryOne( "SELECT MAX( HouseId ) FROM house" );
 
-  if( !pQR || !pQR->next() )
+  if( !pQR )
     return 0;
 
-  return pQR->getUInt64( 1 ) + 1;
+  return pQR->get< uint64_t >( 1 ) + 1;
 }
 
 uint32_t HousingMgr::toLandSetId( int16_t territoryTypeId, int16_t wardId ) const
@@ -295,18 +287,21 @@ LandPtr HousingMgr::getLandByOwnerId( uint64_t id )
 {
 
   auto& db = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >::ref();
-  auto res = db.query( "SELECT LandSetId, LandId FROM land WHERE OwnerId = " + std::to_string( id ) );
+  auto row = db.queryOne( "SELECT LandSetId, LandId FROM land WHERE OwnerId = " + std::to_string( id ) );
 
-  if( !res || !res->next() )
+  if( !row )
     return nullptr;
 
+  auto landSetId = row->get< uint32_t >( 1 );
+  auto landId = row->get< uint32_t >( 2 );
+
   auto& teriMgr = Common::Service< TerritoryMgr >::ref();
-  auto pTeri = teriMgr.getTerritoryByGuId( res->getUInt( 1 ) );
+  auto pTeri = teriMgr.getTerritoryByGuId( landSetId );
   auto hZone = std::dynamic_pointer_cast< HousingZone >( pTeri );
   if( !hZone )
     return nullptr;
 
-  return hZone->getLand( static_cast< uint8_t >( res->getUInt( 2 ) ) );
+  return hZone->getLand( static_cast< uint8_t >( landId ) );
 }
 
 void HousingMgr::sendLandSignOwned( Entity::Player& player, const Common::LandIdent ident )

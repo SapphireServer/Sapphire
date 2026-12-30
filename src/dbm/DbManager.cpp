@@ -48,14 +48,13 @@ void DbManager::setForceMode( bool mode )
 
 bool DbManager::connect()
 {
-  std::shared_ptr< Mysql::MySqlBase > base( new Mysql::MySqlBase() );
   Mysql::OptionMap options;
-  options[ Mysql::Option::OptReconnect ] = "1";
+  options[ Mysql::Option::OptReconnect ] = "0";
   options[ Mysql::Option::SetCharsetName ] = "utf8";
 
   try
   {
-    m_pConnection = base->connect( m_host, m_user, m_password, options, m_port );
+    m_pConnection = std::make_unique< Mysql::Connection >( m_host, m_user, m_password, options, m_port );
   }
   catch( std::runtime_error& e )
   {
@@ -100,7 +99,7 @@ Mode DbManager::getMode() const
   return m_mode;
 }
 
-bool DbManager::performAction()
+bool DbManager::performAction() try
 {
   bool result = false;
   execute( " SET autocommit = 0 " );
@@ -140,6 +139,11 @@ bool DbManager::performAction()
   }
 
   return result;
+}
+catch( const Mysql::Error& error )
+{
+  m_lastError = error.what();
+  return false;
 }
 
 bool DbManager::modeInit()

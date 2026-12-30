@@ -1,6 +1,6 @@
 #pragma once
 
-#include "MySqlStatement.h"
+#include "MySqlResult.h"
 #include "MySqlTypes.h"
 #include <initializer_list>
 #include <string_view>
@@ -10,9 +10,7 @@
 
 namespace Mysql
 {
-  class PreparedResultSet;
-
-  // Text and binary data are borrowed only for the duration of execute/executeQuery.
+  // Text and binary data are borrowed only for the duration of execution.
   class Parameter
   {
   public:
@@ -38,19 +36,19 @@ namespace Mysql
 
   using Parameters = std::initializer_list< Parameter >;
 
-  class PreparedStatement final : public Statement
+  class PreparedStatement
   {
   public:
-    PreparedStatement( NativeStatementHandle stmt, std::shared_ptr< Connection > connection );
-    ~PreparedStatement() override;
+    PreparedStatement( NativeStatementHandle stmt, NativeConnectionHandle connection );
+    ~PreparedStatement();
 
-    bool execute( Parameters parameters );
-    std::shared_ptr< PreparedResultSet > executeQuery( Parameters parameters );
-    uint32_t errNo() override;
+    bool execute( Parameters parameters = {} );
+    Result query( Parameters parameters = {} );
+    std::optional< Row > queryOne( Parameters parameters = {} );
 
   private:
-    friend class PreparedResultSet;
     struct Bindings;
+    NativeConnectionHandle m_connection;
     NativeStatementHandle m_pStmt;
     std::unique_ptr< Bindings > m_bindings;
 

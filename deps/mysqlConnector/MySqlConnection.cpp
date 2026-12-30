@@ -1,7 +1,4 @@
 #include "MySqlConnection.h"
-#include "MySqlBase.h"
-#include "MySqlStatement.h"
-#include "MySqlPreparedStatement.h"
 #include "detail/MySqlCursor.h"
 #include <limits>
 #include <stdexcept>
@@ -14,9 +11,9 @@ namespace
 {
   using MysqlBindBool = Mysql::BindBool;
 
-  MYSQL* nativeConnection( Mysql::NativeConnectionHandle handle )
+  MYSQL* nativeConnection( const Mysql::NativeConnectionHandle& handle )
   {
-    return static_cast< MYSQL* >( handle );
+    return static_cast< MYSQL* >( handle.get() );
   }
 
   enum class OptionValueKind
@@ -241,61 +238,19 @@ namespace
   }
 }// namespace
 
-Mysql::Connection::Connection( std::shared_ptr< MySqlBase > pBase,
-                               const std::string& hostName,
-                               const std::string& userName,
-                               const std::string& password,
-                               uint16_t port ) : m_pBase( std::move( pBase ) ),
-                                                 m_bConnected( false )
+Mysql::Connection::Connection( const std::string& hostName, const std::string& userName,
+                               const std::string& password, const OptionMap& options, uint16_t port )
 {
-  m_pRawCon = static_cast< Mysql::NativeConnectionHandle >( mysql_init( nullptr ) );
-  if( !m_pRawCon )
-    throw std::runtime_error( "mysql_init failed" );
-
-  if( mysql_real_connect( nativeConnection( m_pRawCon ), hostName.c_str(), userName.c_str(), password.c_str(),
-                          nullptr, port, nullptr, 0 ) == nullptr )
-  {
-    const auto error = std::string( mysql_error( nativeConnection( m_pRawCon ) ) );
-    mysql_close( nativeConnection( m_pRawCon ) );
-    m_pRawCon = nullptr;
-    throw std::runtime_error( error );
-  }
-
-  m_bConnected = true;
-}
-
-Mysql::Connection::Connection( std::shared_ptr< MySqlBase > pBase,
-                               const std::string& hostName,
-                               const std::string& userName,
-                               const std::string& password,
-                               const OptionMap& options,
-                               uint16_t port ) : m_pBase( std::move( pBase ) ),
-                                                 m_bConnected( false )
-{
-  m_pRawCon = static_cast< Mysql::NativeConnectionHandle >( mysql_init( nullptr ) );
-  if( !m_pRawCon )
-    throw std::runtime_error( "mysql_init failed" );
+  auto* handle = mysql_init( nullptr );
+  if( !handle )
+    throw Error( "mysql_init failed" );
+  m_pRawCon.reset( handle, &mysql_close );
 
   for( const auto& entry : options )
     setOption( entry.first, entry.second );
 
-
-  if( mysql_real_connect( nativeConnection( m_pRawCon ), hostName.c_str(), userName.c_str(), password.c_str(),
-                          nullptr, port, nullptr, 0 ) == nullptr )
-  {
-    const auto error = std::string( mysql_error( nativeConnection( m_pRawCon ) ) );
-    mysql_close( nativeConnection( m_pRawCon ) );
-    m_pRawCon = nullptr;
-    throw std::runtime_error( error );
-  }
-
-  m_bConnected = true;
-}
-
-
-Mysql::Connection::~Connection()
-{
-  close();
+  if( !mysql_real_connect( handle, hostName.c_str(), userName.c_str(), password.c_str(), nullptr, port, nullptr, 0 ) )
+    throw Error( "MySQL connect", mysql_errno( handle ), mysql_sqlstate( handle ) );
 }
 
 void Mysql::Connection::setOption( Option option, const void* arg )
@@ -377,27 +332,6 @@ void Mysql::Connection::setOption( Option option, const std::string& arg )
   }
 }
 
-void Mysql::Connection::close()
-{
-  if( m_pRawCon )
-  {
-    mysql_close( nativeConnection( m_pRawCon ) );
-    m_pRawCon = nullptr;
-  }
-
-  m_bConnected = false;
-}
-
-bool Mysql::Connection::isClosed() const
-{
-  return !m_bConnected;
-}
-
-std::shared_ptr< Mysql::MySqlBase > Mysql::Connection::getMySqlBase() const
-{
-  return m_pBase;
-}
-
 void Mysql::Connection::setAutoCommit( bool autoCommit )
 {
   auto b = static_cast< MysqlBindBool >( autoCommit ? 1 : 0 );
@@ -432,9 +366,6 @@ uint64_t Mysql::Connection::getInsertId() const
 
 std::string Mysql::Connection::escapeString( std::string_view inData )
 {
-  if( !m_pRawCon || isClosed() )
-    throw std::runtime_error( "Connection::escapeString requires an open connection" );
-
   std::string out( inData.length() * 2 + 1, '\0' );
 
   const auto length = mysql_real_escape_string(
@@ -444,7 +375,7 @@ std::string Mysql::Connection::escapeString( std::string_view inData )
     static_cast< unsigned long >( inData.length() ) );
 
   if( length == static_cast< unsigned long >( -1 ) )
-    throw std::runtime_error( "Connection::escapeString failed: " + getError() );
+    throw Error( "MySQL escape", mysql_errno( nativeConnection( m_pRawCon ) ), mysql_sqlstate( nativeConnection( m_pRawCon ) ) );
 
   out.resize( length );
   return out;
@@ -453,12 +384,7 @@ std::string Mysql::Connection::escapeString( std::string_view inData )
 void Mysql::Connection::setSchema( const std::string& schema )
 {
   if( mysql_select_db( nativeConnection( m_pRawCon ), schema.c_str() ) != 0 )
-    throw std::runtime_error( "Current database could not be changed to " + schema );
-}
-
-std::shared_ptr< Mysql::Statement > Mysql::Connection::createStatement()
-{
-  return std::make_shared< Mysql::Statement >( shared_from_this() );
+    throw Error( "Selecting schema", mysql_errno( nativeConnection( m_pRawCon ) ), mysql_sqlstate( nativeConnection( m_pRawCon ) ) );
 }
 
 void Mysql::Connection::send( const std::string& sql )
@@ -494,32 +420,19 @@ std::optional< Mysql::Row > Mysql::Connection::queryOne( const std::string& sql 
   return detail::Cursor( nativeConnection( m_pRawCon ) ).one();
 }
 
-std::string Mysql::Connection::getError()
-{
-  auto mysqlError = mysql_error( nativeConnection( m_pRawCon ) );
-  if( mysqlError )
-    return std::string( mysqlError );
-  return "";
-}
-
-std::shared_ptr< Mysql::PreparedStatement > Mysql::Connection::prepareStatement( const std::string& sql )
+std::unique_ptr< Mysql::PreparedStatement > Mysql::Connection::prepareStatement( const std::string& sql )
 {
   std::unique_ptr< MYSQL_STMT, decltype( &mysql_stmt_close ) > stmt(
     mysql_stmt_init( nativeConnection( m_pRawCon ) ), &mysql_stmt_close );
   if( !stmt )
-    throw std::runtime_error( "Could not init prepared statement: " + getError() );
+    throw Error( "Could not initialize prepared statement" );
 
   if( mysql_stmt_prepare( stmt.get(), sql.c_str(), static_cast< unsigned long >( sql.size() ) ) )
-    throw std::runtime_error( "Could not prepare statement: " + std::string( mysql_stmt_error( stmt.get() ) ) );
+    throw Error( "Preparing statement", mysql_stmt_errno( stmt.get() ), mysql_stmt_sqlstate( stmt.get() ) );
 
-  auto prepared = std::make_shared< PreparedStatement >( stmt.get(), shared_from_this() );
+  auto prepared = std::make_unique< PreparedStatement >( stmt.get(), m_pRawCon );
   stmt.release();
   return prepared;
-}
-
-uint32_t Mysql::Connection::getErrorNo()
-{
-  return mysql_errno( nativeConnection( m_pRawCon ) );
 }
 
 bool Mysql::Connection::ping()

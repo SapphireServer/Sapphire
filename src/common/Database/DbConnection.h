@@ -2,7 +2,6 @@
 
 #include "DbCommon.h"
 #include <MySqlConnection.h>
-#include <MySqlPreparedResultSet.h>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -50,14 +49,16 @@ namespace Sapphire::Db
 
     bool execute( const std::string& sql );
     bool execute( uint32_t index, Mysql::Parameters parameters );
-    std::shared_ptr< Mysql::ResultSet > query( const std::string& sql, bool streaming = false );
-    std::shared_ptr< Mysql::PreparedResultSet > query( uint32_t index, Mysql::Parameters parameters );
+    Mysql::Result query( const std::string& sql );
+    Mysql::Result query( uint32_t index, Mysql::Parameters parameters );
+    std::optional< Mysql::Row > queryOne( const std::string& sql );
+    std::optional< Mysql::Row > queryOne( uint32_t index, Mysql::Parameters parameters );
 
   protected:
     struct Session
     {
-      std::shared_ptr< Mysql::Connection > connection;
-      std::vector< std::shared_ptr< Mysql::PreparedStatement > > statements;
+      std::unique_ptr< Mysql::Connection > connection;
+      std::vector< std::unique_ptr< Mysql::PreparedStatement > > statements;
       Mysql::PreparedStatement& statement( uint32_t index );
     };
 
@@ -92,7 +93,20 @@ namespace Sapphire::Db
     }
 
     void execute( const std::string& sql );
-    std::shared_ptr< Mysql::ResultSet > query( const std::string& sql );
+    Mysql::Result query( const std::string& sql );
+    std::optional< Mysql::Row > queryOne( const std::string& sql );
+
+    template< typename... Args >
+    Mysql::Result query( uint32_t index, const Args&... args )
+    {
+      return queryPrepared( index, { args... } );
+    }
+
+    template< typename... Args >
+    std::optional< Mysql::Row > queryOne( uint32_t index, const Args&... args )
+    {
+      return queryOnePrepared( index, { args... } );
+    }
     uint64_t lastInsertId() const { return m_session.connection->getInsertId(); }
 
   private:
@@ -101,6 +115,8 @@ namespace Sapphire::Db
     template< typename Operation >
     auto run( Operation operation );
     void executePrepared( uint32_t index, Mysql::Parameters parameters );
+    Mysql::Result queryPrepared( uint32_t index, Mysql::Parameters parameters );
+    std::optional< Mysql::Row > queryOnePrepared( uint32_t index, Mysql::Parameters parameters );
 
     DbConnection::Session& m_session;
     bool m_failed = false;

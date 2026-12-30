@@ -370,65 +370,61 @@ void ZoneEditor::showBnpcWindow()
 }
 
 void ZoneEditor::loadBnpcs()
+try
 {
-  auto& db = g_charaDb;
-  auto res = db.query( Sapphire::Db::ZoneDbStatements::ZONE_SEL_BNPCS_BY_TERI, m_selectedZoneId );
-
   m_bnpcs.clear();
-  if( !res )
-    return;
 
-  while( res->next() )
+  for( auto row : g_charaDb.query( Sapphire::Db::ZoneDbStatements::ZONE_SEL_BNPCS_BY_TERI, m_selectedZoneId ) )
   {
     auto bnpc = std::make_shared< CachedBnpc >();
 
-    bnpc->territoryType = res->getInt( 1 );
-    bnpc->bnpcName = res->getString( 3 );
-    bnpc->instanceId = res->getInt( 4 );
-    bnpc->x = res->getFloat( 5 );
-    bnpc->y = res->getFloat( 6 );
-    bnpc->z = res->getFloat( 7 );
-    bnpc->BaseId = res->getInt( 8 );
-    bnpc->PopWeather = res->getInt( 9 );
-    bnpc->PopTimeStart = res->getInt( 10 );
-    bnpc->PopTimeEnd = res->getInt( 11 );
-    bnpc->MoveAI = res->getInt( 12 );
-    bnpc->WanderingRange = res->getInt( 13 );
-    bnpc->Route = res->getInt( 14 );
-    bnpc->EventGroup = res->getInt( 15 );
-    bnpc->NameId = res->getInt( 16 );
-    bnpc->DropItem = res->getInt( 17 );
-    bnpc->SenseRangeRate = res->getFloat( 18 );
-    bnpc->Level = res->getInt( 19 );
-    bnpc->ActiveType = res->getInt( 20 );
-    bnpc->PopInterval = res->getInt( 21 );
-    bnpc->PopRate = res->getInt( 22 );
-    bnpc->PopEvent = res->getInt( 23 );
-    bnpc->LinkGroup = res->getInt( 24 );
-    bnpc->LinkFamily = res->getInt( 25 );
-    bnpc->LinkRange = res->getInt( 26 );
-    bnpc->LinkCountLimit = res->getInt( 27 );
-    bnpc->NonpopInitZone = res->getInt( 28 );
-    bnpc->InvalidRepop = res->getInt( 29 );
-    bnpc->LinkParent = res->getInt( 30 );
-    bnpc->LinkOverride = res->getInt( 31 );
-    bnpc->LinkReply = res->getInt( 32 );
-    bnpc->HorizontalPopRange = res->getFloat( 33 );
-    bnpc->VerticalPopRange = res->getFloat( 34 );
-    bnpc->BNpcBaseData = res->getInt( 35 );
-    bnpc->RepopId = res->getInt( 36 );
-    bnpc->BNPCRankId = res->getInt( 37 );
-    bnpc->TerritoryRange = res->getInt( 38 );
-    bnpc->BoundInstanceID = res->getInt( 39 );
-    bnpc->FateLayoutLabelId = res->getInt( 40 );
-    bnpc->NormalAI = res->getInt( 41 );
-    bnpc->ServerPathId = res->getInt( 42 );
-    bnpc->EquipmentID = res->getInt( 43 );
-    bnpc->CustomizeID = res->getInt( 44 );
-    bnpc->rotation = res->getFloat( 45 );
-    bnpc->Nonpop = res->getInt( 46 );
+    bnpc->territoryType = row.get< int32_t >( 1 );
+    bnpc->bnpcName = row.get< std::string >( 3 );
+    bnpc->instanceId = row.get< int32_t >( 4 );
+    bnpc->x = row.get< float >( 5 );
+    bnpc->y = row.get< float >( 6 );
+    bnpc->z = row.get< float >( 7 );
+    bnpc->BaseId = row.get< int32_t >( 8 );
+    bnpc->PopWeather = row.get< int32_t >( 9 );
+    bnpc->PopTimeStart = row.get< int32_t >( 10 );
+    bnpc->PopTimeEnd = row.get< int32_t >( 11 );
+    bnpc->MoveAI = row.get< int32_t >( 12 );
+    bnpc->WanderingRange = row.get< int32_t >( 13 );
+    bnpc->Route = row.get< int32_t >( 14 );
+    bnpc->EventGroup = row.get< int32_t >( 15 );
+    bnpc->NameId = row.get< int32_t >( 16 );
+    bnpc->DropItem = row.get< int32_t >( 17 );
+    bnpc->SenseRangeRate = row.get< float >( 18 );
+    bnpc->Level = row.get< int32_t >( 19 );
+    bnpc->ActiveType = row.get< int32_t >( 20 );
+    bnpc->PopInterval = row.get< int32_t >( 21 );
+    bnpc->PopRate = row.get< int32_t >( 22 );
+    bnpc->PopEvent = row.get< int32_t >( 23 );
+    bnpc->LinkGroup = row.get< int32_t >( 24 );
+    bnpc->LinkFamily = row.get< int32_t >( 25 );
+    bnpc->LinkRange = row.get< int32_t >( 26 );
+    bnpc->LinkCountLimit = row.get< int32_t >( 27 );
+    bnpc->NonpopInitZone = row.get< int32_t >( 28 );
+    bnpc->InvalidRepop = row.get< int32_t >( 29 );
+    bnpc->LinkParent = row.get< int32_t >( 30 );
+    bnpc->LinkOverride = row.get< int32_t >( 31 );
+    bnpc->LinkReply = row.get< int32_t >( 32 );
+    bnpc->HorizontalPopRange = row.get< float >( 33 );
+    bnpc->VerticalPopRange = row.get< float >( 34 );
+    bnpc->BNpcBaseData = row.get< int32_t >( 35 );
+    bnpc->RepopId = row.get< int32_t >( 36 );
+    bnpc->BNPCRankId = row.get< int32_t >( 37 );
+    bnpc->TerritoryRange = row.get< int32_t >( 38 );
+    bnpc->BoundInstanceID = row.get< int32_t >( 39 );
+    bnpc->FateLayoutLabelId = row.get< int32_t >( 40 );
+    bnpc->NormalAI = row.get< int32_t >( 41 );
+    bnpc->ServerPathId = row.get< int32_t >( 42 );
+    bnpc->EquipmentID = row.get< int32_t >( 43 );
+    bnpc->CustomizeID = row.get< int32_t >( 44 );
+    bnpc->rotation = row.get< float >( 45 );
+    bnpc->Nonpop = row.get< int32_t >( 46 );
 
-    //int groupId = res->getInt( 47 );
+    //int groupId = row.get< int32_t >( 47 );
 
     bnpc->nameString = bnpc->bnpcName;
     auto& exdD = Engine::Service< Data::ExdData >::ref();
@@ -442,6 +438,11 @@ void ZoneEditor::loadBnpcs()
 
     m_bnpcs.push_back( bnpc );
   }
+}
+catch( const Mysql::Error& e )
+{
+  printf( "Failed to load BNPCs: %s\n", e.what() );
+  m_bnpcs.clear();
 }
 
 // Add a separate method to clean up just the geometry, not the whole rendering system

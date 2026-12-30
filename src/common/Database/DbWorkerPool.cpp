@@ -21,7 +21,7 @@ namespace Sapphire::Db
     }
 
     close();
-    auto available = std::make_shared< Connections >();
+    auto available = std::make_unique< Connections >();
     for( size_t i = 0; i < info.syncThreads; ++i )
     {
       auto connection = std::make_unique< T >( info, CONNECTION_SYNC );
@@ -43,7 +43,16 @@ namespace Sapphire::Db
       m_workers.emplace_back( [jobs = m_jobs.get(), db = std::move( connection )]
       {
         while( auto job = jobs->waitAndPop() )
-          job( *db );
+        {
+          try
+          {
+            job( *db );
+          }
+          catch( const Mysql::Error& error )
+          {
+            Logger::error( "[DbPool] Asynchronous command failed: {}", error.what() );
+          }
+        }
       } );
     }
     m_available = std::move( available );
@@ -75,16 +84,16 @@ namespace Sapphire::Db
   typename DbWorkerPool< T >::Lease DbWorkerPool< T >::acquire()
   {
     if( !m_available )
-      throw std::runtime_error( "Database pool is not open" );
+      throw Mysql::Error( "Database pool is not open" );
     auto connection = m_available->waitAndPop();
-    return Lease( connection.release(), ReturnConnection{ m_available } );
+    return Lease( connection.release(), ReturnConnection{ *m_available } );
   }
 
   template< class T >
   void DbWorkerPool< T >::enqueue( Job job )
   {
     if( !m_jobs )
-      throw std::runtime_error( "Database pool is not open" );
+      throw Mysql::Error( "Database pool is not open" );
     m_jobs->push( std::move( job ) );
   }
 
@@ -110,13 +119,15 @@ namespace Sapphire::Db
   }
 
   template< class T >
-  std::shared_ptr< Mysql::ResultSet > DbWorkerPool< T >::query( const std::string& sql, bool streaming )
+  Mysql::Result DbWorkerPool< T >::query( const std::string& sql )
   {
-    auto connection = acquire();
-    auto result = connection->query( sql, streaming );
-    if( result && streaming )
-      result->setLifetimeGuard( std::shared_ptr< void >( std::move( connection ) ) );
-    return result;
+    return acquire()->query( sql );
+  }
+
+  template< class T >
+  std::optional< Mysql::Row > DbWorkerPool< T >::queryOne( const std::string& sql )
+  {
+    return acquire()->queryOne( sql );
   }
 
   template< class T >

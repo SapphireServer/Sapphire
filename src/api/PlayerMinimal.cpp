@@ -27,49 +27,41 @@ PlayerMinimal::PlayerMinimal() :
 void PlayerMinimal::load( uint64_t charId )
 {
 
-  auto res = g_charaDb.query( Db::ZoneDbStatements::CHARA_SEL_MINIMAL, charId );
+  auto row = g_charaDb.queryOne( Db::ZoneDbStatements::CHARA_SEL_MINIMAL, charId );
 
-  if( !res || !res->next() )
+  if( !row )
     return;
 
   m_characterId = charId;
-  m_id = res->getUInt( "EntityId" );
+  m_id = row->get< uint32_t >( "EntityId" );
 
   memset( m_name, 0, 32 );
 
-  strcpy( m_name, res->getString( "Name" ).c_str() );
+  strcpy( m_name, row->get< std::string >( "Name" ).c_str() );
 
-  auto customize = res->getBlobVector( "Customize" );
-  memcpy( ( char* ) m_look, customize.data(), customize.size() );
+  row->readBlob( "Customize", m_look );
   for( int32_t i = 0; i < 26; i++ )
   {
     m_lookMap[ i ] = m_look[ i ];
   }
 
-  auto modelEquip = res->getBlobVector( "ModelEquip" );
-  memcpy( ( char* ) m_modelEquip, modelEquip.data(), modelEquip.size() );
+  row->readBlob( "ModelEquip", m_modelEquip );
 
-  m_modelMainWeapon = res->getUInt64( "ModelMainWeapon" );
-  m_modelSubWeapon = res->getUInt64( "ModelSubWeapon" );
-  m_equipDisplayFlags = res->getUInt8( "EquipDisplayFlags" );
+  m_modelMainWeapon = row->get< uint64_t >( "ModelMainWeapon" );
+  m_modelSubWeapon = row->get< uint64_t >( "ModelSubWeapon" );
+  m_equipDisplayFlags = row->get< uint8_t >( "EquipDisplayFlags" );
 
 
-  setBirthDay( res->getUInt8( "BirthDay" ), res->getUInt8( "BirthMonth" ) );
-  m_guardianDeity = res->getUInt8( "GuardianDeity" );
-  m_class = res->getUInt8( "Class" );
-  m_territoryTypeId = res->getUInt16( "TerritoryType" );
-
-  res.reset();
+  setBirthDay( row->get< uint8_t >( "BirthDay" ), row->get< uint8_t >( "BirthMonth" ) );
+  m_guardianDeity = row->get< uint8_t >( "GuardianDeity" );
+  m_class = row->get< uint8_t >( "Class" );
+  m_territoryTypeId = row->get< uint16_t >( "TerritoryType" );
 
   // SELECT ClassIdx, Exp, Lvl
-  auto resClass = g_charaDb.query( Db::ZoneDbStatements::CHARA_CLASS_SEL, m_characterId );
-  if( !resClass )
-    return;
-
-  while( resClass->next() )
+  for( auto classRow : g_charaDb.query( Db::ZoneDbStatements::CHARA_CLASS_SEL, m_characterId ) )
   {
-    auto classIdx = resClass->getUInt( 1 );
-    auto lvl = resClass->getUInt( 3 );
+    auto classIdx = classRow.get< uint32_t >( 1 );
+    auto lvl = classRow.get< uint32_t >( 3 );
 
     m_classMap[ classIdx ] = lvl;
     m_classLevel = getClassLevel();
@@ -294,7 +286,7 @@ void PlayerMinimal::saveAsNew( Db::Transaction& tx )
   const Bytes emptyList( 1600 );
   tx.execute( Db::CHARA_FRIENDLIST_INS, m_characterId, emptyList, emptyList );
   tx.execute( Db::CHARA_BLACKLIST_INS, m_characterId, emptyList );
-  tx.execute( Db::CHARA_ACHIEV_INS, m_characterId, Bytes( 2048 / 8 ), Bytes( 8 ), Bytes( 5 * 4 ) );
+  tx.execute( Db::CHARA_ACHIEV_INS, m_characterId, Bytes( 2048 / 8 ), Bytes( 8 ), Bytes( 5 * sizeof( uint16_t ) ) );
 
   for( auto slot : { InventoryType::Bag0, InventoryType::Bag1, InventoryType::Bag2, InventoryType::Bag3,
                      InventoryType::ArmoryOff, InventoryType::ArmoryHead, InventoryType::ArmoryBody,

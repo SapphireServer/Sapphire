@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <string>
 
 namespace Mysql
@@ -52,8 +53,8 @@ namespace Mysql
     OptSslMode                   // special enum / MySQL-only, one of: disabled, preferred, required, verify_ca, verify_identity
   };
 
-  using NativeConnectionHandle = void*;
+  // Prepared statements keep their native connection alive, not the public wrapper.
+  using NativeConnectionHandle = std::shared_ptr< void >;
   using NativeStatementHandle = void*;
-  using NativeResultHandle = void*;
   using OptionMap = std::map< Option, std::string >;
 }// namespace Mysql

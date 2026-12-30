@@ -79,7 +79,7 @@ namespace
 
 WorldServer::WorldServer( const std::string& configName ) :
   m_configName( configName ),
-  m_bRunning( true ),
+  m_bRunning( false ),
   m_lastDBPingTime( 0 ),
   m_worldId( 67 ),
   m_port( 0 )
@@ -254,7 +254,7 @@ bool WorldServer::loadSettings( int32_t argc, char *argv[ ] )
 }
 
 
-void WorldServer::init( int32_t argc, char *argv[ ] )
+void WorldServer::init( int32_t argc, char *argv[ ] ) try
 {
   using namespace Sapphire;
 
@@ -510,7 +510,12 @@ void WorldServer::init( int32_t argc, char *argv[ ] )
 
   Logger::debug( "Initialization took {0}ms", Common::Util::getTimeMs() - start );
 
+  m_bRunning = true;
   Logger::info( "World server ready on {0}:{1}", m_ip, m_port );
+}
+catch( const Mysql::Error& error )
+{
+  Logger::fatal( "World database initialization failed: {}", error.what() );
 }
 
 uint16_t WorldServer::getWorldId() const
@@ -533,7 +538,7 @@ void WorldServer::printBanner() const
   Logger::info( "===========================================================" );
 }
 
-void WorldServer::update( uint64_t tickCount )
+void WorldServer::update( uint64_t tickCount ) try
 {
   auto& terriMgr = Common::Service< TerritoryMgr >::ref();
   auto& scriptMgr = Common::Service< Scripting::ScriptMgr >::ref();
@@ -551,6 +556,10 @@ void WorldServer::update( uint64_t tickCount )
   contentFinder.update();
 
   DbKeepAlive( currTime );
+}
+catch( const Mysql::Error& error )
+{
+  Logger::error( "World database operation failed: {}", error.what() );
 }
 
 void WorldServer::shutdown()
@@ -573,6 +582,14 @@ void WorldServer::shutdown()
     m_hive->stop();
   }
 
+  // Stop accepting session work before submitting the last player saves.
+  for( auto& thread : m_threadList )
+  {
+    if( thread.joinable() )
+      thread.join();
+  }
+  m_threadList.clear();
+
   // Close all sessions gracefully
   {
     std::lock_guard< std::mutex > lock( m_sessionMutex );
@@ -587,14 +604,13 @@ void WorldServer::shutdown()
     m_sessionMapById.clear();
   }
 
-  // Join any background threads (e.g., network hive thread)
-  for( auto& thread_entry : m_threadList )
+  // The service registry can outlive the world, so explicitly drain the queue.
+  using Database = Common::Service< Db::DbWorkerPool< Db::ZoneDbConnection > >;
+  if( auto db = Database::get().lock() )
   {
-    if( thread_entry.joinable() )
-      thread_entry.join();
+    db->close();
+    Database::reset();
   }
-
-  m_threadList.clear();
 }
 
 void WorldServer::DbKeepAlive( uint32_t currTime )
@@ -662,9 +678,17 @@ bool WorldServer::createSession( uint32_t sessionId )
   Logger::info( "[{0}] Creating new session", sessionIdStr );
 
   auto newSession = std::make_shared< Session >( sessionId, m_sessionEvents );
-  if( !newSession->loadPlayer() )
+  try
   {
-    Logger::error( "[{0}] Error loading player {0}", sessionIdStr );
+    if( !newSession->loadPlayer() )
+    {
+      Logger::error( "[{0}] Error loading player {0}", sessionIdStr );
+      return false;
+    }
+  }
+  catch( const Mysql::Error& e )
+  {
+    Logger::error( "[{0}] Error loading player: {1}", sessionIdStr, e.what() );
     return false;
   }
 

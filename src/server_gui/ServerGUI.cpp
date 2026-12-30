@@ -72,6 +72,7 @@ ServerGUI::ServerGUI()
 
 ServerGUI::~ServerGUI()
 {
+  stopServer();
 }
 
 void ServerGUI::init()
@@ -82,38 +83,33 @@ void ServerGUI::init()
 
 void ServerGUI::startServer()
 {
-  if( m_serverRunning.load() )
+  if( m_status != ServerStatus::Stopped )
     return;
 
-  m_shouldStopServer.store( false );
+  // Failed initialization also leaves a completed, joinable thread.
+  if( m_serverThread.joinable() )
+    m_serverThread.join();
+
+  m_paused = false;
+  m_reloadScriptsRequested = false;
+  m_status = ServerStatus::Starting;
   m_serverThread = std::thread( &ServerGUI::serverThreadFunction, this );
 }
 
 void ServerGUI::stopServer()
 {
-  if( !m_serverRunning.load() )
+  if( !m_serverThread.joinable() )
     return;
 
-  m_shouldStopServer.store( true );
-
-  {
-    std::lock_guard< std::mutex > lock( m_serverMutex );
-    if( m_pServer )
-    {
-      // Signal the server to stop
-      m_pServer->shutdown();
-    }
-  }
-
-  if( m_serverThread.joinable() )
-    m_serverThread.join();
-
-  m_serverRunning.store( false );
+  // Only the server thread shuts down the world. Never join while holding its mutex.
+  m_status = ServerStatus::Stopping;
+  m_serverThread.join();
+  m_status = ServerStatus::Stopped;
 }
 
 bool ServerGUI::isServerRunning() const
 {
-  return m_serverRunning.load();
+  return m_status == ServerStatus::Running;
 }
 
 void ServerGUI::serverThreadFunction()
@@ -127,10 +123,12 @@ void ServerGUI::serverThreadFunction()
       m_pServer->init( 0, 0 );
     }
 
-    m_serverRunning.store( true );
+    // A stop requested during initialization must not be overwritten.
+    auto starting = ServerStatus::Starting;
+    if( m_pServer->isRunning() )
+      m_status.compare_exchange_strong( starting, ServerStatus::Running );
 
-    // Server main loop - runs in this thread
-    while( m_pServer->isRunning() && !m_shouldStopServer.load() )
+    while( isServerRunning() && m_pServer->isRunning() )
     {
       auto tickCount = Common::Util::getTimeMs();
 
@@ -171,11 +169,12 @@ void ServerGUI::serverThreadFunction()
     if( m_pServer )
     {
       m_pServer->shutdown();
+      Common::Service< Sapphire::World::WorldServer >::reset();
       m_pServer.reset();
     }
   }
 
-  m_serverRunning.store( false );
+  m_status = ServerStatus::Stopped;
 }
 
 
@@ -216,6 +215,12 @@ void ServerGUI::show()
     {
       m_reloadScriptsRequested.store( true );
     }
+  }
+  else if( m_status == ServerStatus::Starting )
+  {
+    ImGui::TextUnformatted( "Server Status: Starting" );
+    if( ImGui::Button( "Stop Server" ) )
+      stopServer();
   }
   else
   {

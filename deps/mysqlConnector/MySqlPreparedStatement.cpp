@@ -1,6 +1,5 @@
 #include "MySqlPreparedStatement.h"
-#include "MySqlPreparedResultSet.h"
-#include "detail/MySqlResultBind.h"
+#include "detail/MySqlCursor.h"
 #include <limits>
 #include <stdexcept>
 
@@ -14,7 +13,7 @@ namespace
   void bindBuffer( MYSQL_BIND& bind, enum_field_types type, const void* data, size_t size )
   {
     if( size > std::numeric_limits< unsigned long >::max() )
-      throw std::runtime_error( "MySQL parameter exceeds the native length limit" );
+      throw Mysql::Error( "MySQL parameter exceeds the native length limit" );
 
     bind.buffer_type = type;
     // The C API uses void* even for read-only input. Empty data is not SQL NULL.
@@ -48,11 +47,11 @@ namespace Mysql
     explicit Bindings( MYSQL_STMT* stmt ) : inputs( mysql_stmt_param_count( stmt ) ) {}
 
     std::vector< MYSQL_BIND > inputs;
-    std::shared_ptr< ResultBind > result;
+    detail::OutputBindings output;
   };
 
-  PreparedStatement::PreparedStatement( NativeStatementHandle stmt, std::shared_ptr< Connection > connection ) :
-    Statement( std::move( connection ) ), m_pStmt( stmt ), m_bindings( std::make_unique< Bindings >( nativeStatement( stmt ) ) )
+  PreparedStatement::PreparedStatement( NativeStatementHandle stmt, NativeConnectionHandle connection ) :
+    m_connection( std::move( connection ) ), m_pStmt( stmt ), m_bindings( std::make_unique< Bindings >( nativeStatement( stmt ) ) )
   {
   }
 
@@ -61,18 +60,12 @@ namespace Mysql
     mysql_stmt_close( nativeStatement( m_pStmt ) );
   }
 
-  uint32_t PreparedStatement::errNo()
-  {
-    return mysql_stmt_errno( nativeStatement( m_pStmt ) );
-  }
-
   void PreparedStatement::run( Parameters parameters )
   {
     auto* stmt = nativeStatement( m_pStmt );
     auto& inputs = m_bindings->inputs;
     if( parameters.size() != inputs.size() )
-      throw std::runtime_error( "Expected " + std::to_string( inputs.size() ) + " parameters, got " +
-                                std::to_string( parameters.size() ) );
+      throw Error( "Expected " + std::to_string( inputs.size() ) + " parameters, got " + std::to_string( parameters.size() ) );
 
     // Reuse storage, never bindings. No execution can inherit a previous value.
     size_t i = 0;
@@ -84,25 +77,30 @@ namespace Mysql
     }
 
     if( !inputs.empty() && mysql_stmt_bind_param( stmt, inputs.data() ) )
-      throw std::runtime_error( "MySQL bind failed: " + std::to_string( errNo() ) );
+      throw Error( "MySQL bind", mysql_stmt_errno( stmt ), mysql_stmt_sqlstate( stmt ) );
     if( mysql_stmt_execute( stmt ) )
-      throw std::runtime_error( "MySQL execution failed: " + std::to_string( errNo() ) );
-    m_lastUpdateCount = mysql_stmt_affected_rows( stmt );
+      throw Error( "MySQL execution", mysql_stmt_errno( stmt ), mysql_stmt_sqlstate( stmt ) );
   }
 
   bool PreparedStatement::execute( Parameters parameters )
   {
     run( parameters );
-    return mysql_stmt_field_count( nativeStatement( m_pStmt ) ) == 0;
+    auto* stmt = nativeStatement( m_pStmt );
+    if( !mysql_stmt_field_count( stmt ) )
+      return true;
+    mysql_stmt_free_result( stmt );
+    return false;
   }
 
-  std::shared_ptr< PreparedResultSet > PreparedStatement::executeQuery( Parameters parameters )
+  Result PreparedStatement::query( Parameters parameters )
   {
     run( parameters );
-    auto& result = m_bindings->result;
-    if( !result )
-      result = std::make_shared< ResultBind >( nativeStatement( m_pStmt ) );
-    result->bindResult();
-    return std::make_shared< PreparedResultSet >( result, std::static_pointer_cast< PreparedStatement >( shared_from_this() ) );
+    return detail::Cursor( nativeStatement( m_pStmt ), m_bindings->output ).collect();
+  }
+
+  std::optional< Row > PreparedStatement::queryOne( Parameters parameters )
+  {
+    run( parameters );
+    return detail::Cursor( nativeStatement( m_pStmt ), m_bindings->output ).one();
   }
 }
