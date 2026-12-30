@@ -32,9 +32,7 @@ bool DbManager::execute( const std::string& sql )
 {
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    bool result = stmt->execute( sql );
-    return result;
+    return m_pConnection->execute( sql );
   }
   catch( std::runtime_error& e )
   {
@@ -160,14 +158,12 @@ bool DbManager::modeInit()
     dbCreated = true;
     try
     {
-      auto stmt = m_pConnection->createStatement();
-      auto resultSet = stmt->executeQuery( query );
+      auto row = m_pConnection->queryOne( query );
 
-      if( !resultSet || !resultSet->next() )
+      if( !row )
         return false;
 
-      auto count = resultSet->getUInt( 1 );
-      if( count )
+      if( row->get< uint32_t >( 1 ) )
       {
         m_lastError = "Database " + m_database + " still contains tables. <Liquidate> it first!";
         return false;
@@ -293,15 +289,11 @@ bool DbManager::modeLiquidate()
                       "AND table_schema = '" + m_database + "';";
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    auto resultSet = stmt->executeQuery( query );
-    if( !resultSet )
-      return false;
-
-    while( resultSet->next() )
+    for( auto row : m_pConnection->query( query ) )
     {
-      Logger::info( "DROP TABLE `{}`;", resultSet->getString( 1 ) );
-      if( !execute( "DROP TABLE `" + resultSet->getString( 1 ) + "`;" ) )
+      auto table = row.get< std::string >( 1 );
+      Logger::info( "DROP TABLE `{}`;", table );
+      if( !execute( "DROP TABLE `" + table + "`;" ) )
         return false;
     }
   }
@@ -340,15 +332,8 @@ bool DbManager::modeCheck()
 
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    auto resultSet = stmt->executeQuery( query );
-    if( !resultSet )
-      return false;
-
-    while( resultSet->next() )
-    {
-      appliedMigrations.emplace_back( resultSet->getString( 1 ) );
-    }
+    for( auto row : m_pConnection->query( query ) )
+      appliedMigrations.emplace_back( row.text( 1 ) );
   }
   catch( std::runtime_error& e )
   {
@@ -395,15 +380,8 @@ bool DbManager::modeMigrate()
 
   try
   {
-    auto stmt = m_pConnection->createStatement();
-    auto resultSet = stmt->executeQuery( query );
-    if( !resultSet )
-      return false;
-
-    while( resultSet->next() )
-    {
-      appliedMigrations.emplace_back( resultSet->getString( 1 ) );
-    }
+    for( auto row : m_pConnection->query( query ) )
+      appliedMigrations.emplace_back( row.text( 1 ) );
   }
   catch( std::runtime_error& e )
   {
@@ -457,8 +435,8 @@ bool DbManager::modeMigrate()
 
         try
         {
-          auto stmt = m_pConnection->createStatement();
-          stmt->executeQuery( token );
+          // The bool result only says whether the statement produced a result set; failures throw.
+          m_pConnection->execute( token );
         }
         catch( std::runtime_error& e )
         {

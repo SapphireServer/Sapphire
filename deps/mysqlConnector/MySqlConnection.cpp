@@ -2,7 +2,8 @@
 #include "MySqlBase.h"
 #include "MySqlStatement.h"
 #include "MySqlPreparedStatement.h"
-#include "detail/MySqlNative.h"
+#include "detail/MySqlCursor.h"
+#include <limits>
 #include <stdexcept>
 #include <algorithm>
 #include <cctype>
@@ -406,40 +407,22 @@ void Mysql::Connection::setAutoCommit( bool autoCommit )
 
 bool Mysql::Connection::getAutoCommit()
 {
-  // TODO: should be replaced with wrapped sql query function once available
-  std::string query( "SELECT @@autocommit" );
-  auto res = mysql_real_query( nativeConnection( m_pRawCon ), query.c_str(), static_cast< unsigned long >( query.length() ) );
-
-  if( res != 0 )
-    throw std::runtime_error( "Query failed!" );
-
-  auto pRes = mysql_store_result( nativeConnection( m_pRawCon ) );
-  if( !pRes )
-    throw std::runtime_error( "Query failed!" );
-
-  auto row = mysql_fetch_row( pRes );
-  uint32_t ac = row && row[ 0 ] ? atoi( row[ 0 ] ) : 0;
-  mysql_free_result( pRes );
-
-  return ac != 0;
+  return queryOne( "SELECT @@autocommit" )->get< bool >( 1 );
 }
 
 void Mysql::Connection::beginTransaction()
 {
-  auto stmt = createStatement();
-  stmt->execute( "START TRANSACTION;" );
+  execute( "START TRANSACTION" );
 }
 
 void Mysql::Connection::commitTransaction()
 {
-  auto stmt = createStatement();
-  stmt->execute( "COMMIT" );
+  execute( "COMMIT" );
 }
 
 void Mysql::Connection::rollbackTransaction()
 {
-  auto stmt = createStatement();
-  stmt->execute( "ROLLBACK" );
+  execute( "ROLLBACK" );
 }
 
 uint64_t Mysql::Connection::getInsertId() const
@@ -476,6 +459,39 @@ void Mysql::Connection::setSchema( const std::string& schema )
 std::shared_ptr< Mysql::Statement > Mysql::Connection::createStatement()
 {
   return std::make_shared< Mysql::Statement >( shared_from_this() );
+}
+
+void Mysql::Connection::send( const std::string& sql )
+{
+  if( sql.size() > std::numeric_limits< unsigned long >::max() )
+    throw Error( "SQL exceeds the native length limit" );
+  auto* handle = nativeConnection( m_pRawCon );
+  if( mysql_real_query( handle, sql.data(), static_cast< unsigned long >( sql.size() ) ) )
+    throw Error( "MySQL command", mysql_errno( handle ), mysql_sqlstate( handle ) );
+}
+
+bool Mysql::Connection::execute( const std::string& sql )
+{
+  send( sql );
+  auto* handle = nativeConnection( m_pRawCon );
+  if( !mysql_field_count( handle ) )
+    return true;
+
+  // A command returning rows is not a write. Discard its result before reuse.
+  detail::Cursor unused( handle );
+  return false;
+}
+
+Mysql::Result Mysql::Connection::query( const std::string& sql )
+{
+  send( sql );
+  return detail::Cursor( nativeConnection( m_pRawCon ) ).collect();
+}
+
+std::optional< Mysql::Row > Mysql::Connection::queryOne( const std::string& sql )
+{
+  send( sql );
+  return detail::Cursor( nativeConnection( m_pRawCon ) ).one();
 }
 
 std::string Mysql::Connection::getError()

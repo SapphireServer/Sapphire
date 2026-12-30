@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "MySqlBase.h"
+#include "MySqlResult.h"
 
 namespace Mysql
 {
@@ -43,6 +44,10 @@ namespace Mysql
 
     std::shared_ptr< Statement > createStatement();
 
+    bool execute( const std::string& sql );
+    Result query( const std::string& sql );
+    std::optional< Row > queryOne( const std::string& sql );
+
     void beginTransaction();
     void commitTransaction();
     void rollbackTransaction();
@@ -66,6 +71,7 @@ namespace Mysql
     std::string getLastStatementInfo();
 
   private:
+    void send( const std::string& sql );
     friend class Statement;
     friend class PreparedStatement;
 
