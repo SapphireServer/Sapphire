@@ -1,12 +1,10 @@
-#include <Config/ConfigMgr.h>
-#include <Database/DbWorkerPool.h>
-#include <Database/ZoneDbConnection.h>
+#include "TestDatabase.h"
+#include <Common.h>
+#include <Database/CharacterFlags.h>
 #include <algorithm>
 #include <iostream>
 
 using namespace Sapphire;
-
-#define CHECK( condition ) do { if( !( condition ) ) throw std::runtime_error( #condition ); } while( false )
 
 static void checkNativeResults( const Db::ConnectionInfo& info )
 {
@@ -42,16 +40,63 @@ static void checkNativeResults( const Db::ConnectionInfo& info )
   CHECK( rejected && fixed == original );
 }
 
-static void checkPool( Db::ConnectionInfo info )
+template< size_t N >
+static void checkLegacyFlags( const Mysql::RowView& row, std::string_view column, size_t width )
 {
-  info.syncThreads = info.asyncThreads = 1;
+  std::array< uint8_t, N > flags{};
+  flags.fill( 0xff );
+  CHECK( row.blob( column ).size() == width );
+  Db::readCharacterFlags( row, column, flags, width );
+  CHECK( flags.front() == 0x81 && std::all_of( flags.begin() + 1, flags.end(), []( uint8_t b ) { return b == 0; } ) );
+}
+
+static void checkCharacterData( Db::DbWorkerPool< Db::ZoneDbConnection >& db )
+{
+  auto row = db.queryOne( "SELECT CAST(X'81' AS BINARY(33)) AS HowTo, CAST(X'81' AS BINARY(17)) AS Aetheryte, "
+                          "CAST(X'81' AS BINARY(40)) AS Minions, CAST(X'81' AS BINARY(17)) AS Mounts, "
+                          "CAST(X'81' AS BINARY(421)) AS Discovery, CAST(X'81' AS BINARY(476)) AS QuestCompleteFlags, "
+                          "CONCAT(REPEAT(X'00', 16), X'01') AS NonzeroTail, CAST(X'81' AS BINARY(18)) AS UnknownWidth" );
+  CHECK( row );
+  checkLegacyFlags< Common::ARRSIZE_HOWTO >( *row, "HowTo", 33 );
+  checkLegacyFlags< Common::ARRSIZE_AETHERYTES >( *row, "Aetheryte", 17 );
+  checkLegacyFlags< Common::ARRSIZE_MINIONS >( *row, "Minions", 40 );
+  checkLegacyFlags< Common::ARRSIZE_MOUNTS >( *row, "Mounts", 17 );
+  checkLegacyFlags< Common::ARRSIZE_DISCOVERY >( *row, "Discovery", 421 );
+  checkLegacyFlags< Common::ARRSIZE_QUESTCOMPLETE >( *row, "QuestCompleteFlags", 476 );
+
+  for( const auto* column : { "NonzeroTail", "UnknownWidth" } )
+  {
+    std::array< uint8_t, Common::ARRSIZE_MOUNTS > flags{};
+    flags.fill( 0x55 );
+    const auto original = flags;
+    bool rejected = false;
+    try { Db::readCharacterFlags( *row, column, flags, 17 ); }
+    catch( const Mysql::Error& ) { rejected = true; }
+    CHECK( rejected && flags == original );
+  }
+}
+
+static void checkPool( const Db::ConnectionInfo& info )
+{
   Db::DbWorkerPool< Db::ZoneDbConnection > db;
   CHECK( db.open( info ) );
+  checkCharacterData( db );
   CHECK( !db.queryOne( "SELECT 1 WHERE FALSE" ) );
   CHECK( db.query( "SELECT 1 WHERE FALSE" ).empty() );
   bool failed = false;
   try { db.queryOne( "SELECT FROM" ); }
   catch( const Mysql::Error& error ) { failed = error.code() != 0; }
+  CHECK( failed );
+
+  failed = false;
+  try { db.queryOne( Db::ACCOUNT_SEL_BY_NAME_PASS, "never-log-this" ); }
+  catch( const Mysql::Error& error )
+  {
+    const std::string message = error.what();
+    failed = message.find( "(sync)" ) != std::string::npos &&
+             message.find( "Statement " + std::to_string( Db::ACCOUNT_SEL_BY_NAME_PASS ) ) != std::string::npos &&
+             message.find( "never-log-this" ) == std::string::npos;
+  }
   CHECK( failed );
 
   // An early return must drain remaining rows, even when reusing the only session.
@@ -75,14 +120,9 @@ static void checkPool( Db::ConnectionInfo info )
 
 int main( int argc, char** argv ) try
 {
-  if( argc != 2 || !std::filesystem::is_regular_file( argv[ 1 ] ) )
-    throw std::runtime_error( "Usage: database_results_test <path to global.ini>" );
-  const std::filesystem::path path( argv[ 1 ] );
-  Common::ConfigMgr config( path.parent_path() );
-  Common::Config::GlobalConfig global{};
-  CHECK( config.loadGlobalConfig( global, path.filename().string() ) );
-  checkNativeResults( global.database );
-  checkPool( global.database );
+  const auto info = testDatabase( argc, argv );
+  checkNativeResults( info );
+  checkPool( info );
   std::cout << "Database result checks passed\n";
   return 0;
 }

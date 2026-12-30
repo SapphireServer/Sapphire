@@ -35,3 +35,7 @@ target_include_directories( common SYSTEM PUBLIC
 add_executable( database_results_test EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tests/database/Results.cpp" )
 target_link_libraries( database_results_test PRIVATE common )
 
+# Exercises temporary tables and connection loss on the test's own sessions.
+add_executable( database_transactions_test EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tests/database/Transactions.cpp" )
+target_link_libraries( database_transactions_test PRIVATE common )
+
