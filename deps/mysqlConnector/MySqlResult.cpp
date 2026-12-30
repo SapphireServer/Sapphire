@@ -11,6 +11,11 @@ namespace Mysql
   {
   }
 
+  Error::Error( const std::string& context, const Error& cause ) :
+    std::runtime_error( context + ": " + cause.what() ), m_code( cause.code() ), m_state( cause.sqlState() )
+  {
+  }
+
   size_t RowView::resolve( Column column ) const
   {
     if( column.m_index && column.m_index <= m_rows->fields.size() )

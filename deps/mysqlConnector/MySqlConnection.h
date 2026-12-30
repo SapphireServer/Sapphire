@@ -30,7 +30,8 @@ namespace Mysql
 
     void setSchema( const std::string& catalog );
 
-    bool execute( const std::string& sql );
+    // Returns MySQL's affected-row count, including zero. Failures throw Error.
+    uint64_t execute( const std::string& sql );
     Result query( const std::string& sql );
     std::optional< Row > queryOne( const std::string& sql );
 

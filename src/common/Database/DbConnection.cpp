@@ -29,7 +29,7 @@ namespace Sapphire::Db
     }
     catch( const std::runtime_error& error )
     {
-      Logger::error( "[DbConnection] Failed to open {}: {}", m_info.database, error.what() );
+      Logger::error( "[DbConnection] Failed to open {}: {}", errorContext(), error.what() );
       return false;
     }
   }
@@ -50,11 +50,25 @@ namespace Sapphire::Db
     return true;
   }
 
-  Mysql::PreparedStatement& DbConnection::Session::statement( uint32_t index )
+  std::string DbConnection::errorContext() const
+  {
+    return m_info.database + ( m_flags == CONNECTION_SYNC ? " (sync)" : " (async)" );
+  }
+
+  template< typename Method >
+  auto DbConnection::Session::prepared( uint32_t index, Mysql::Parameters parameters, Method method )
   {
     if( index >= statements.size() || !statements[ index ] )
       throw Mysql::Error( "Statement not available on this connection: " + std::to_string( index ) );
-    return *statements[ index ];
+
+    try
+    {
+      return std::invoke( method, *statements[ index ], parameters );
+    }
+    catch( const Mysql::Error& error )
+    {
+      throw Mysql::Error( "Statement " + std::to_string( index ), error );
+    }
   }
 
   bool DbConnection::ensureSession()
@@ -69,7 +83,7 @@ namespace Sapphire::Db
   auto DbConnection::run( Operation operation )
   {
     if( !ensureSession() )
-      throw Mysql::Error( "Database unavailable: " + m_info.database );
+      throw Mysql::Error( "Database unavailable: " + errorContext() );
 
     try
     {
@@ -77,56 +91,66 @@ namespace Sapphire::Db
       m_lastActivity = std::chrono::steady_clock::now();
       return result;
     }
-    catch( const Mysql::Error& )
+    catch( const Mysql::Error& error )
     {
       // A lost response does not imply a failed write. Recover on the next call, never replay.
       if( !m_session->connection->ping() )
         close();
-      throw;
+      throw Mysql::Error( errorContext(), error );
     }
   }
 
-  void DbConnection::transaction( const TransactionWork& work )
+  void DbConnection::transaction( const TransactionWork& work ) try
   {
     if( !ensureSession() )
-      throw std::runtime_error( "Cannot start transaction: database unavailable" );
+      throw Mysql::Error( "Cannot start transaction: database unavailable" );
 
     // Never reconnect between statements of the same transaction.
     auto& connection = *m_session->connection;
-    bool active = false;
     try
     {
       connection.beginTransaction();
-      active = true;
+    }
+    catch( const Mysql::Error& )
+    {
+      close();
+      throw;
+    }
+
+    try
+    {
       Transaction tx( *m_session );
       work.m_callback( tx );
       if( tx.m_failed )
-        throw std::runtime_error( "Cannot commit a failed transaction" );
-
-      active = false;
-      connection.commitTransaction();
-      m_lastActivity = std::chrono::steady_clock::now();
+        throw Mysql::Error( "Cannot commit a failed transaction" );
     }
     catch( ... )
     {
-      if( active )
+      try
       {
-        try
-        {
-          connection.rollbackTransaction();
-        }
-        catch( const std::runtime_error& )
-        {
-          close();
-        }
+        connection.rollbackTransaction();
       }
-      else
+      catch( const Mysql::Error& )
       {
-        // A missing COMMIT reply leaves the outcome unknown. Never retry it.
         close();
       }
       throw;
     }
+
+    try
+    {
+      connection.commitTransaction();
+      m_lastActivity = std::chrono::steady_clock::now();
+    }
+    catch( const Mysql::Error& error )
+    {
+      close();
+      throw Mysql::Error( "Commit failed, outcome unknown; not replayed", error );
+    }
+  }
+  catch( const Mysql::Error& error )
+  {
+    throw Mysql::Error( errorContext(), error );
   }
 
   template< typename Operation >
@@ -135,26 +159,21 @@ namespace Sapphire::Db
     // Even if the callback catches a statement exception it must not commit
     // earlier writes or continue after a server-side rollback.
     if( m_failed )
-      throw std::runtime_error( "Transaction already failed" );
+      throw Mysql::Error( "Transaction already failed" );
     m_failed = true;
     auto result = operation();
-    if constexpr( std::is_same_v< decltype( result ), bool > )
-    {
-      if( !result )
-        throw Mysql::Error( "Expected a transaction write, not a result set" );
-    }
     m_failed = false;
     return result;
   }
 
-  void Transaction::executePrepared( uint32_t index, Mysql::Parameters parameters )
+  uint64_t Transaction::executePrepared( uint32_t index, Mysql::Parameters parameters )
   {
-    run( [&] { return m_session.statement( index ).execute( parameters ); } );
+    return run( [&] { return m_session.prepared( index, parameters, &Mysql::PreparedStatement::execute ); } );
   }
 
-  void Transaction::execute( const std::string& sql )
+  uint64_t Transaction::execute( const std::string& sql )
   {
-    run( [&] { return m_session.connection->execute( sql ); } );
+    return run( [&] { return m_session.connection->execute( sql ); } );
   }
 
   Mysql::Result Transaction::query( const std::string& sql )
@@ -169,29 +188,29 @@ namespace Sapphire::Db
 
   Mysql::Result Transaction::queryPrepared( uint32_t index, Mysql::Parameters parameters )
   {
-    return run( [&] { return m_session.statement( index ).query( parameters ); } );
+    return run( [&] { return m_session.prepared( index, parameters, &Mysql::PreparedStatement::query ); } );
   }
 
   std::optional< Mysql::Row > Transaction::queryOnePrepared( uint32_t index, Mysql::Parameters parameters )
   {
-    return run( [&] { return m_session.statement( index ).queryOne( parameters ); } );
+    return run( [&] { return m_session.prepared( index, parameters, &Mysql::PreparedStatement::queryOne ); } );
   }
 
   std::string DbConnection::escapeString( std::string_view text )
   {
     if( !m_session && !open() )
-      throw std::runtime_error( "Cannot escape text without a database connection" );
+      throw Mysql::Error( "Cannot escape text without a database connection: " + errorContext() );
     return m_session->connection->escapeString( text );
   }
 
-  bool DbConnection::execute( const std::string& sql )
+  uint64_t DbConnection::execute( const std::string& sql )
   {
     return run( [&]( Session& session ) { return session.connection->execute( sql ); } );
   }
 
-  bool DbConnection::execute( uint32_t index, Mysql::Parameters parameters )
+  uint64_t DbConnection::execute( uint32_t index, Mysql::Parameters parameters )
   {
-    return run( [&]( Session& session ) { return session.statement( index ).execute( parameters ); } );
+    return run( [&]( Session& session ) { return session.prepared( index, parameters, &Mysql::PreparedStatement::execute ); } );
   }
 
   Mysql::Result DbConnection::query( const std::string& sql )
@@ -201,7 +220,7 @@ namespace Sapphire::Db
 
   Mysql::Result DbConnection::query( uint32_t index, Mysql::Parameters parameters )
   {
-    return run( [&]( Session& session ) { return session.statement( index ).query( parameters ); } );
+    return run( [&]( Session& session ) { return session.prepared( index, parameters, &Mysql::PreparedStatement::query ); } );
   }
 
   std::optional< Mysql::Row > DbConnection::queryOne( const std::string& sql )
@@ -211,6 +230,6 @@ namespace Sapphire::Db
 
   std::optional< Mysql::Row > DbConnection::queryOne( uint32_t index, Mysql::Parameters parameters )
   {
-    return run( [&]( Session& session ) { return session.statement( index ).queryOne( parameters ); } );
+    return run( [&]( Session& session ) { return session.prepared( index, parameters, &Mysql::PreparedStatement::queryOne ); } );
   }
 }

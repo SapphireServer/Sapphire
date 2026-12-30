@@ -5,8 +5,18 @@ void Sapphire::Db::ZoneDbConnection::prepareStatements( Session& session )
   session.statements.resize( MAX_STATEMENTS );
   auto prepareStatement = [&]( ZoneDbStatements index, const char* sql, ConnectionFlags flags )
   {
-    if( flags & m_flags )
+    if( !( flags & m_flags ) )
+      return;
+    if( session.statements[ index ] )
+      throw Mysql::Error( "Duplicate prepared statement " + std::to_string( index ) );
+    try
+    {
       session.statements[ index ] = session.connection->prepareStatement( sql );
+    }
+    catch( const Mysql::Error& error )
+    {
+      throw Mysql::Error( "Statement " + std::to_string( index ), error );
+    }
   };
 
   /// CHARA
@@ -412,7 +422,7 @@ void Sapphire::Db::ZoneDbConnection::prepareStatements( Session& session )
                     "WHERE FcMemberId = ?;",
                     CONNECTION_BOTH );
 
-  prepareStatement( FC_DEL,
+  prepareStatement( FC_MEMBERS_DEL,
                     "DELETE FROM fcmember WHERE FcMemberId = ?;",
                     CONNECTION_BOTH );
 

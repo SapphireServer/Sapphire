@@ -82,14 +82,16 @@ namespace Mysql
       throw Error( "MySQL execution", mysql_stmt_errno( stmt ), mysql_stmt_sqlstate( stmt ) );
   }
 
-  bool PreparedStatement::execute( Parameters parameters )
+  uint64_t PreparedStatement::execute( Parameters parameters )
   {
     run( parameters );
     auto* stmt = nativeStatement( m_pStmt );
-    if( !mysql_stmt_field_count( stmt ) )
-      return true;
-    mysql_stmt_free_result( stmt );
-    return false;
+    if( mysql_stmt_field_count( stmt ) )
+    {
+      mysql_stmt_free_result( stmt );
+      throw Error( "execute returned rows; use query instead" );
+    }
+    return mysql_stmt_affected_rows( stmt );
   }
 
   Result PreparedStatement::query( Parameters parameters )

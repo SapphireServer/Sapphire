@@ -42,7 +42,7 @@ namespace Mysql
     PreparedStatement( NativeStatementHandle stmt, NativeConnectionHandle connection );
     ~PreparedStatement();
 
-    bool execute( Parameters parameters = {} );
+    uint64_t execute( Parameters parameters = {} );
     Result query( Parameters parameters = {} );
     std::optional< Row > queryOne( Parameters parameters = {} );
 

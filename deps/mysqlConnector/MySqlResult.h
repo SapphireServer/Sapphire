@@ -19,6 +19,7 @@ namespace Mysql
   public:
     using std::runtime_error::runtime_error;
     Error( const char* operation, unsigned int code, const char* state );
+    Error( const std::string& context, const Error& cause );
     unsigned int code() const { return m_code; }
     const std::string& sqlState() const { return m_state; }
 

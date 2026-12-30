@@ -131,7 +131,7 @@ namespace Sapphire::Db
   }
 
   template< class T >
-  bool DbWorkerPool< T >::execute( const std::string& sql )
+  uint64_t DbWorkerPool< T >::execute( const std::string& sql )
   {
     return acquire()->execute( sql );
   }

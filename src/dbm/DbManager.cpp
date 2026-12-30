@@ -32,7 +32,8 @@ bool DbManager::execute( const std::string& sql )
 {
   try
   {
-    return m_pConnection->execute( sql );
+    m_pConnection->execute( sql );
+    return true;
   }
   catch( std::runtime_error& e )
   {
@@ -102,7 +103,7 @@ Mode DbManager::getMode() const
 bool DbManager::performAction() try
 {
   bool result = false;
-  execute( " SET autocommit = 0 " );
+  m_pConnection->setAutoCommit( false );
 
   if( m_mode != Mode::MIGRATE )
   {
@@ -439,7 +440,6 @@ bool DbManager::modeMigrate()
 
         try
         {
-          // The bool result only says whether the statement produced a result set; failures throw.
           m_pConnection->execute( token );
         }
         catch( std::runtime_error& e )

@@ -47,8 +47,8 @@ namespace Sapphire::Db
     void transaction( const TransactionWork& work );
     std::string escapeString( std::string_view text );
 
-    bool execute( const std::string& sql );
-    bool execute( uint32_t index, Mysql::Parameters parameters );
+    uint64_t execute( const std::string& sql );
+    uint64_t execute( uint32_t index, Mysql::Parameters parameters );
     Mysql::Result query( const std::string& sql );
     Mysql::Result query( uint32_t index, Mysql::Parameters parameters );
     std::optional< Mysql::Row > queryOne( const std::string& sql );
@@ -59,7 +59,8 @@ namespace Sapphire::Db
     {
       std::unique_ptr< Mysql::Connection > connection;
       std::vector< std::unique_ptr< Mysql::PreparedStatement > > statements;
-      Mysql::PreparedStatement& statement( uint32_t index );
+      template< typename Method >
+      auto prepared( uint32_t index, Mysql::Parameters parameters, Method method );
     };
 
     // Standalone connections (Toolkit) use raw SQL and have no catalog.
@@ -69,6 +70,7 @@ namespace Sapphire::Db
   private:
     friend class Transaction;
     bool ensureSession();
+    std::string errorContext() const;
 
     const ConnectionInfo m_info;
     std::optional< Session > m_session;
@@ -87,12 +89,12 @@ namespace Sapphire::Db
     Transaction& operator=( const Transaction& ) = delete;
 
     template< typename... Args >
-    void execute( uint32_t index, const Args&... args )
+    uint64_t execute( uint32_t index, const Args&... args )
     {
-      executePrepared( index, { args... } );
+      return executePrepared( index, { args... } );
     }
 
-    void execute( const std::string& sql );
+    uint64_t execute( const std::string& sql );
     Mysql::Result query( const std::string& sql );
     std::optional< Mysql::Row > queryOne( const std::string& sql );
 
@@ -114,7 +116,7 @@ namespace Sapphire::Db
     explicit Transaction( DbConnection::Session& session ) : m_session( session ) {}
     template< typename Operation >
     auto run( Operation operation );
-    void executePrepared( uint32_t index, Mysql::Parameters parameters );
+    uint64_t executePrepared( uint32_t index, Mysql::Parameters parameters );
     Mysql::Result queryPrepared( uint32_t index, Mysql::Parameters parameters );
     std::optional< Mysql::Row > queryOnePrepared( uint32_t index, Mysql::Parameters parameters );
 

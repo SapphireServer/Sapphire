@@ -16,6 +16,9 @@ namespace Sapphire::Db
     using Statement = typename T::Statements;
 
     ~DbWorkerPool();
+
+    // Lifecycle operations belong to the owner thread. Stop producers and
+    // finish synchronous calls before closing; accepted jobs drain on close.
     bool open( const ConnectionInfo& info );
     void close();
     void keepAlive();
@@ -23,7 +26,8 @@ namespace Sapphire::Db
 
     Mysql::Result query( const std::string& sql );
     std::optional< Mysql::Row > queryOne( const std::string& sql );
-    bool execute( const std::string& sql );
+    // Synchronous writes return affected rows; zero is a success, errors throw.
+    uint64_t execute( const std::string& sql );
     void asyncExecute( std::string sql );
 
     // Use only the supplied session for database work. Throw to abort; failures
@@ -44,7 +48,7 @@ namespace Sapphire::Db
     }
 
     template< typename... Args >
-    bool execute( Statement index, const Args&... args )
+    uint64_t execute( Statement index, const Args&... args )
     {
       return acquire()->execute( index, { args... } );
     }
@@ -66,7 +70,13 @@ namespace Sapphire::Db
       if constexpr( std::is_same_v< Arg, std::string_view > || std::is_same_v< Arg, const char* > || std::is_same_v< Arg, char* > )
         return std::string( value );
       else
+      {
+        // In particular, a copied Mysql::Parameter could still point into the caller's storage.
+        static_assert( std::is_arithmetic_v< Arg > || std::is_enum_v< Arg > || std::is_null_pointer_v< Arg > ||
+                       std::is_same_v< Arg, std::string > || std::is_same_v< Arg, Mysql::Parameter::Bytes >,
+                       "Pass values, not borrowed parameter wrappers, to asyncExecute" );
         return std::move( value );
+      }
     }
 
     using Job = std::function< void( T& ) >;
