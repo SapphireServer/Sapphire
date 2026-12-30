@@ -31,3 +31,7 @@ target_include_directories( common SYSTEM PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/../../deps/nlohmann/include"
 )
 
+# Read-only integration check against a configured Sapphire schema.
+add_executable( database_results_test EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tests/database/Results.cpp" )
+target_link_libraries( database_results_test PRIVATE common )
+
