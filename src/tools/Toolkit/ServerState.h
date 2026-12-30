@@ -111,6 +111,7 @@ namespace Client
     char m_mysqlDatabaseBuffer[ 256 ];
     int m_mysqlPortBuffer;
     bool m_mysqlConnected = false;
+    bool m_mysqlTestPassed = false;
 
     // Navigation mesh configuration
     std::string m_navMeshPath{ "./navmesh" };
